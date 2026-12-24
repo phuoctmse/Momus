@@ -66,8 +66,7 @@ func Run(ctx context.Context, c *engine.Client, o Options, logf func(string, ...
 	rep = Report{Old: o.Old, New: o.New}
 	// Every way out goes through the masker.
 	defer func() {
-		var b *BaselineError
-		if errors.As(err, &b) {
+		if b, ok := errors.AsType[*BaselineError](err); ok {
 			err = &BaselineError{mask(b.Msg)}
 		} else if err != nil && ctx.Err() == nil {
 			err = errors.New(mask(err.Error()))
