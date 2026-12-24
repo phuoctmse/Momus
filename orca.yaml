@@ -1,0 +1,9 @@
+scripts:
+  setup: |
+    go version
+    go build ./...
+    go vet -tags e2e ./...
+defaultTabs:
+  - title: Agent
+  - title: Unit tests
+    command: go test ./...
