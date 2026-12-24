@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $id = 'momus-dev-' + [guid]::NewGuid().ToString('N').Substring(0, 12)
 
-function Quote-Arg([string]$s) {
+function ConvertTo-QuotedArg([string]$s) {
     if ($s -ne '' -and $s -notmatch '[\s"]') { return $s }
     '"' + (($s -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
 }
@@ -10,7 +10,7 @@ function Quote-Arg([string]$s) {
 function Invoke-Quiet([string]$exe, [string[]]$argv, [hashtable]$vars = @{}) {
     $i = New-Object Diagnostics.ProcessStartInfo
     $i.FileName = (Get-Command $exe -CommandType Application | Select-Object -First 1).Path
-    $i.Arguments = ($argv | ForEach-Object { Quote-Arg $_ }) -join ' '
+    $i.Arguments = ($argv | ForEach-Object { ConvertTo-QuotedArg $_ }) -join ' '
     $i.UseShellExecute = $false
     $i.CreateNoWindow = $true
     $i.RedirectStandardOutput = $true
@@ -45,8 +45,8 @@ function Get-DockerArch {
 }
 
 function Get-NumberText($value, $tokens) {
-    $typed = @($tokens | Where-Object { $_.Kind -eq 'Number' -and $_.Value -eq $value -and $_.Value.GetType() -eq $value.GetType() } |
-        ForEach-Object { $_.Text } | Select-Object -Unique)
+    $same = $tokens | Where-Object { $_.Kind -eq 'Number' -and $_.Value -eq $value -and $_.Value.GetType() -eq $value.GetType() }
+    $typed = @($same | ForEach-Object { $_.Text } | Select-Object -Unique)
     if ($typed.Count -gt 1) { throw "PowerShell reads $($typed -join ' and ') as the same number; put them in quotes" }
     if ($typed) { $typed[0] } else { [string]$value }
 }
@@ -68,7 +68,7 @@ function ConvertTo-Text($list, [string]$line) {
     , $out.ToArray()
 }
 
-function Get-RawArgs {
+function Get-RawArgument {
     $all = [Environment]::GetCommandLineArgs()
     for ($n = 1; $n -lt $all.Count; $n++) {
         if ($all[$n] -like '*dev.ps1') { return , @($all | Select-Object -Skip ($n + 1)) }
@@ -76,7 +76,7 @@ function Get-RawArgs {
     throw 'could not read the command line'
 }
 
-function Get-EnvNames([string[]]$argv) {
+function Get-EnvName([string[]]$argv) {
     for ($n = 0; $n -lt $argv.Count; $n++) {
         $name = ''
         if ($argv[$n] -match '^--?e=([^=]+)$') { $name = $Matches[1] }
@@ -89,7 +89,7 @@ function Get-EnvNames([string[]]$argv) {
 }
 
 function Invoke-Momus([string[]]$argv) {
-    $names = @(Get-EnvNames $argv)
+    $names = @(Get-EnvName $argv)
     Assert-Tool go
     $arch = Get-DockerArch
     $tmp = Join-Path ([IO.Path]::GetTempPath()) $id
@@ -168,7 +168,7 @@ cd /src && go test -tags e2e -count=1 ./e2e
 $code = 2
 $finished = $false
 try {
-    if ($MyInvocation.Line) { $argv = ConvertTo-Text $args $MyInvocation.Line } else { $argv = Get-RawArgs }
+    if ($MyInvocation.Line) { $argv = ConvertTo-Text $args $MyInvocation.Line } else { $argv = Get-RawArgument }
     $command, $rest = $argv
     $rest = @($rest | Where-Object { $null -ne $_ })
     $PSNativeCommandUseErrorActionPreference = $false

@@ -1,35 +1,44 @@
-// Package engine is a small Docker Engine API client built on the standard
-// library. It covers only the calls momus needs.
 package engine
 
 import (
 	"archive/tar"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// Label marks every resource momus creates, so that clean can find them.
 const Label = "io.github.phuoctmse.momus"
 
+const (
+	defaultSocket    = "/var/run/docker.sock"
+	baseURL          = "http://docker" //nolint:revive
+	errorBodyLimit   = 64 << 10
+	outputLimit      = 64 << 10
+	frameHeaderSize  = 8
+	frameLengthStart = 4
+)
+
+const (
+	exitCannotRun = 126
+	exitNotFound  = 127
+)
+
 type Client struct {
-	hc  *http.Client
-	ver string
+	http       *http.Client
+	apiVersion string
 }
 
-// APIError is a non-2xx answer from the daemon.
 type APIError struct {
 	Status  int
 	Message string
@@ -38,106 +47,80 @@ type APIError struct {
 func (e *APIError) Error() string { return e.Message }
 
 func IsNotFound(err error) bool {
-	var e *APIError
-	return errors.As(err, &e) && e.Status == http.StatusNotFound
+	var answer *APIError
+
+	return errors.As(err, &answer) && answer.Status == http.StatusNotFound
 }
 
-// New connects to the local daemon. Only unix sockets are supported.
 func New(ctx context.Context) (*Client, error) {
-	sock := "/var/run/docker.sock"
-	if h := os.Getenv("DOCKER_HOST"); h != "" {
-		p, ok := strings.CutPrefix(h, "unix://")
-		if !ok {
-			return nil, fmt.Errorf("DOCKER_HOST=%s: only unix:// is supported", h)
-		}
-		sock = p
+	socket, err := socketPath()
+	if err != nil {
+		return nil, err
 	}
-	c := &Client{hc: &http.Client{Transport: &http.Transport{
+
+	client := &Client{http: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", sock)
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
 	}}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/_ping", nil)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/_ping", nil)
 	if err != nil {
 		return nil, err
 	}
-	res, err := c.hc.Do(req)
+
+	res, err := client.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach Docker at %s: %w", sock, err)
+		return nil, fmt.Errorf("cannot reach Docker at %s: %w", socket, err)
 	}
+
 	res.Body.Close()
-	if c.ver = res.Header.Get("Api-Version"); c.ver == "" {
-		return nil, errors.New("Docker did not report an API version")
+
+	client.apiVersion = res.Header.Get("Api-Version")
+	if client.apiVersion == "" {
+		return nil, errors.New("Docker did not report an API version") //nolint:staticcheck
 	}
-	return c, nil
+
+	return client, nil
 }
 
-func (c *Client) do(ctx context.Context, method, path string, q url.Values, body any) (*http.Response, error) {
-	var rd io.Reader
-	if body != nil {
-		b, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-		rd = bytes.NewReader(b)
+func socketPath() (string, error) {
+	host := os.Getenv("DOCKER_HOST")
+	if host == "" {
+		return defaultSocket, nil
 	}
-	u := "http://docker/v" + c.ver + path
-	if len(q) > 0 {
-		u += "?" + q.Encode()
+
+	socket, ok := strings.CutPrefix(host, "unix://")
+	if !ok {
+		return "", fmt.Errorf("DOCKER_HOST=%s: only unix:// is supported", host)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, u, rd)
-	if err != nil {
-		return nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	res, err := c.hc.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode >= 300 && res.StatusCode != http.StatusNotModified {
-		defer res.Body.Close()
-		raw, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
-		var m struct{ Message string }
-		if json.Unmarshal(raw, &m) != nil || m.Message == "" {
-			m.Message = strings.TrimSpace(string(raw))
-		}
-		return nil, &APIError{res.StatusCode, m.Message}
-	}
-	return res, nil
+
+	return socket, nil
 }
 
-func (c *Client) call(ctx context.Context, method, path string, q url.Values, body, out any) error {
-	res, err := c.do(ctx, method, path, q, body)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if out == nil {
-		_, err = io.Copy(io.Discard, res.Body)
-		return err
-	}
-	return json.NewDecoder(res.Body).Decode(out)
+type Healthcheck struct {
+	Test []string `json:"Test"`
 }
 
-type Healthcheck struct{ Test []string }
+type ImageConfig struct {
+	User         string              `json:"User"`
+	Env          []string            `json:"Env"`
+	Volumes      map[string]struct{} `json:"Volumes"`
+	ExposedPorts map[string]struct{} `json:"ExposedPorts"`
+	Healthcheck  *Healthcheck        `json:"Healthcheck"`
+}
 
 type Image struct {
-	ID     string `json:"Id"`
-	Config struct {
-		User         string
-		Env          []string
-		Volumes      map[string]struct{}
-		ExposedPorts map[string]struct{}
-		Healthcheck  *Healthcheck
-	}
+	ID     string      `json:"Id"`
+	Config ImageConfig `json:"Config"`
 }
 
 func (c *Client) Image(ctx context.Context, ref string) (Image, error) {
-	var im Image
-	err := c.call(ctx, http.MethodGet, "/images/"+ref+"/json", nil, nil, &im)
-	return im, err
+	var image Image
+
+	err := c.call(ctx, http.MethodGet, "/images/"+ref+"/json", nil, nil, &image)
+
+	return image, err
 }
 
 func (c *Client) CreateVolume(ctx context.Context, name string) error {
@@ -150,7 +133,9 @@ func (c *Client) RemoveVolume(ctx context.Context, name string) error {
 }
 
 type Mount struct {
-	Type, Source, Target string
+	Type   string `json:"Type"`
+	Source string `json:"Source"`
+	Target string `json:"Target"`
 }
 
 type Spec struct {
@@ -159,221 +144,351 @@ type Spec struct {
 	Mounts                     []Mount
 }
 
-func (c *Client) Create(ctx context.Context, s Spec) (string, error) {
+type created struct {
+	ID string `json:"Id"`
+}
+
+func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
+	var container created
+
 	body := map[string]any{
-		"Image": s.Image, "Env": s.Env, "User": s.User,
+		"Image": spec.Image, "Env": spec.Env, "User": spec.User,
 		"Labels":     map[string]string{Label: "1"},
-		"HostConfig": map[string]any{"NetworkMode": s.Network, "Mounts": s.Mounts},
+		"HostConfig": map[string]any{"NetworkMode": spec.Network, "Mounts": spec.Mounts},
 	}
-	var out struct{ Id string }
-	err := c.call(ctx, http.MethodPost, "/containers/create", url.Values{"name": {s.Name}}, body, &out)
-	return out.Id, err
+	err := c.call(ctx, http.MethodPost, "/containers/create", url.Values{"name": {spec.Name}}, body, &container)
+
+	return container.ID, err
 }
 
 func (c *Client) Start(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil)
 }
 
-// Stop sends the image's stop signal and kills the container after grace.
-func (c *Client) Stop(ctx context.Context, id string, grace time.Duration) error {
-	q := url.Values{"t": {fmt.Sprint(int(grace.Seconds()))}}
-	return c.call(ctx, http.MethodPost, "/containers/"+id+"/stop", q, nil, nil)
+func (c *Client) Stop(ctx context.Context, id string, killAfter time.Duration) error {
+	query := url.Values{"t": {strconv.Itoa(int(killAfter.Seconds()))}}
+
+	return c.call(ctx, http.MethodPost, "/containers/"+id+"/stop", query, nil, nil)
 }
 
-// Remove deletes a container together with its anonymous volumes.
-func (c *Client) Remove(ctx context.Context, id string) error {
+func (c *Client) RemoveWithAnonymousVolumes(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}, "v": {"1"}}, nil, nil)
 }
 
+type Health struct {
+	Status string `json:"Status"`
+}
+
+type ContainerState struct {
+	Running  bool    `json:"Running"`
+	ExitCode int     `json:"ExitCode"`
+	Error    string  `json:"Error"`
+	PID      int     `json:"Pid"`
+	Health   *Health `json:"Health"`
+}
+
+type ContainerMount struct {
+	Type        string `json:"Type"`
+	Name        string `json:"Name"`
+	Destination string `json:"Destination"`
+}
+
 type Container struct {
-	ID    string `json:"Id"`
-	State struct {
-		Running  bool
-		ExitCode int
-		Error    string
-		Pid      int
-		Health   *struct{ Status string }
-	}
-	Mounts []struct{ Type, Name, Destination string }
+	ID     string           `json:"Id"`
+	State  ContainerState   `json:"State"`
+	Mounts []ContainerMount `json:"Mounts"`
 }
 
 func (c *Client) Inspect(ctx context.Context, id string) (Container, error) {
-	var ct Container
-	err := c.call(ctx, http.MethodGet, "/containers/"+id+"/json", nil, nil, &ct)
-	return ct, err
+	var container Container
+
+	err := c.call(ctx, http.MethodGet, "/containers/"+id+"/json", nil, nil, &container)
+
+	return container, err
 }
 
-// UIDs returns the user IDs that the container's processes run as.
+type processTable struct {
+	Processes [][]string `json:"Processes"`
+}
+
 func (c *Client) UIDs(ctx context.Context, id string) ([]string, error) {
-	var out struct {
-		Titles    []string
-		Processes [][]string
-	}
-	if err := c.call(ctx, http.MethodGet, "/containers/"+id+"/top", url.Values{"ps_args": {"-eo pid,uid"}}, nil, &out); err != nil {
+	var table processTable
+
+	query := url.Values{"ps_args": {"-eo pid,uid"}}
+	if err := c.call(ctx, http.MethodGet, "/containers/"+id+"/top", query, nil, &table); err != nil {
 		return nil, err
 	}
+
 	seen, uids := map[string]bool{}, []string{}
-	for _, p := range out.Processes {
-		if len(p) >= 2 && !seen[p[1]] {
-			seen[p[1]] = true
-			uids = append(uids, p[1])
+
+	for _, process := range table.Processes {
+		if len(process) >= 2 && !seen[process[1]] {
+			seen[process[1]] = true
+			uids = append(uids, process[1])
 		}
 	}
+
 	return uids, nil
 }
 
+type ChangeKind int
+
+const (
+	Modified ChangeKind = iota
+	Added
+	Deleted
+)
+
 type Change struct {
-	Path string
-	Kind int // 0 modified, 1 added, 2 deleted
+	Path string     `json:"Path"`
+	Kind ChangeKind `json:"Kind"`
 }
 
 func (c *Client) Changes(ctx context.Context, id string) ([]Change, error) {
-	var out []Change
-	err := c.call(ctx, http.MethodGet, "/containers/"+id+"/changes", nil, nil, &out)
-	return out, err
+	var changes []Change
+
+	err := c.call(ctx, http.MethodGet, "/containers/"+id+"/changes", nil, nil, &changes)
+
+	return changes, err
 }
 
-// IsDir reports whether path is a directory inside the container.
-func (c *Client) IsDir(ctx context.Context, id, path string) (bool, error) {
-	res, err := c.do(ctx, http.MethodHead, "/containers/"+id+"/archive", url.Values{"path": {path}}, nil)
-	if err != nil {
-		return false, err
-	}
-	res.Body.Close()
-	raw, err := base64.StdEncoding.DecodeString(res.Header.Get("X-Docker-Container-Path-Stat"))
-	if err != nil {
-		return false, err
-	}
-	var st struct{ Mode uint32 }
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return false, err
-	}
-	return fs.FileMode(st.Mode).IsDir(), nil
-}
-
-// Tally counts what is stored under a path.
 type Tally struct {
-	Files int   `json:"files"`
-	Bytes int64 `json:"bytes"`
+	Files int
+	Bytes int64
 }
 
-// Tally reads path as a tar stream from the daemon, so it needs neither a
-// shell in the image nor root on the host.
 func (c *Client) Tally(ctx context.Context, id, path string) (Tally, error) {
-	var t Tally
+	var tally Tally
+
 	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/archive", url.Values{"path": {path}}, nil)
 	if err != nil {
-		return t, err
+		return tally, err
 	}
 	defer res.Body.Close()
-	tr := tar.NewReader(res.Body)
+
+	archive := tar.NewReader(res.Body)
+
 	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			return t, nil
+		entry, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			return tally, nil
 		}
+
 		if err != nil {
-			return t, err
+			return tally, err
 		}
-		if h.Typeflag == tar.TypeReg {
-			t.Files++
-			t.Bytes += h.Size
+
+		if entry.Typeflag == tar.TypeReg {
+			tally.Files++
+			tally.Bytes += entry.Size
 		}
 	}
 }
 
 type ExecResult struct {
-	Code    int
-	Output  string
-	Missing bool // the command itself is not in the image
+	Code           int
+	Output         string
+	CommandMissing bool
+}
+
+type execState struct {
+	ExitCode int `json:"ExitCode"`
 }
 
 func (c *Client) Exec(ctx context.Context, id string, argv []string) (ExecResult, error) {
-	var ex struct{ Id string }
-	if err := c.call(ctx, http.MethodPost, "/containers/"+id+"/exec", nil,
-		map[string]any{"AttachStdout": true, "AttachStderr": true, "Cmd": argv}, &ex); err != nil {
+	var exec created
+
+	command := map[string]any{"AttachStdout": true, "AttachStderr": true, "Cmd": argv}
+	if err := c.call(ctx, http.MethodPost, "/containers/"+id+"/exec", nil, command, &exec); err != nil {
 		return ExecResult{}, err
 	}
-	res, err := c.do(ctx, http.MethodPost, "/exec/"+ex.Id+"/start", nil, map[string]any{"Detach": false, "Tty": false})
+
+	attached := map[string]any{"Detach": false, "Tty": false}
+
+	res, err := c.do(ctx, http.MethodPost, "/exec/"+exec.ID+"/start", nil, attached)
 	if err != nil {
-		if missing(err.Error()) {
-			return ExecResult{Code: 127, Output: err.Error(), Missing: true}, nil
+		if saysCommandMissing(err.Error()) {
+			return ExecResult{Code: exitNotFound, Output: err.Error(), CommandMissing: true}, nil
 		}
+
 		return ExecResult{}, err
 	}
-	out, err := demux(res.Body)
+
+	output, err := joinStreams(res.Body)
 	res.Body.Close()
+
 	if err != nil {
 		return ExecResult{}, err
 	}
-	var st struct{ ExitCode int }
-	if err := c.call(ctx, http.MethodGet, "/exec/"+ex.Id+"/json", nil, nil, &st); err != nil {
+
+	var state execState
+	if err = c.call(ctx, http.MethodGet, "/exec/"+exec.ID+"/json", nil, nil, &state); err != nil {
 		return ExecResult{}, err
 	}
-	r := ExecResult{Code: st.ExitCode, Output: strings.TrimSpace(out)}
-	r.Missing = (r.Code == 126 || r.Code == 127) && missing(r.Output)
-	return r, nil
+
+	result := ExecResult{Code: state.ExitCode, Output: strings.TrimSpace(output)}
+	couldNotRun := result.Code == exitCannotRun || result.Code == exitNotFound
+	result.CommandMissing = couldNotRun && saysCommandMissing(result.Output)
+
+	return result, nil
 }
 
-func missing(s string) bool {
-	return strings.Contains(s, "executable file not found") || strings.Contains(s, "no such file or directory")
+func saysCommandMissing(message string) bool {
+	return strings.Contains(message, "executable file not found") ||
+		strings.Contains(message, "no such file or directory")
 }
 
 func (c *Client) Logs(ctx context.Context, id string, tail int) (string, error) {
-	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/logs",
-		url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {fmt.Sprint(tail)}}, nil)
+	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(tail)}}
+
+	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/logs", query, nil)
 	if err != nil {
 		return "", err
 	}
 	defer res.Body.Close()
-	return demux(res.Body)
+
+	return joinStreams(res.Body)
 }
 
-// demux joins Docker's multiplexed stdout/stderr stream, keeping 64 KiB.
-func demux(r io.Reader) (string, error) {
-	var b bytes.Buffer
-	var h [8]byte
+func joinStreams(multiplexed io.Reader) (string, error) {
+	var (
+		joined bytes.Buffer
+		header [frameHeaderSize]byte
+	)
+
 	for {
-		if _, err := io.ReadFull(r, h[:]); err == io.EOF {
-			return b.String(), nil
+		if _, err := io.ReadFull(multiplexed, header[:]); errors.Is(err, io.EOF) {
+			return joined.String(), nil
 		} else if err != nil {
-			return b.String(), err
+			return joined.String(), err
 		}
-		n := int64(binary.BigEndian.Uint32(h[4:]))
-		keep := min(n, max(0, int64(64<<10-b.Len())))
-		if _, err := io.CopyN(&b, r, keep); err != nil {
-			return b.String(), err
+
+		length := int64(binary.BigEndian.Uint32(header[frameLengthStart:]))
+		kept := min(length, max(0, int64(outputLimit-joined.Len())))
+
+		if _, err := io.CopyN(&joined, multiplexed, kept); err != nil {
+			return joined.String(), err
 		}
-		if _, err := io.CopyN(io.Discard, r, n-keep); err != nil {
-			return b.String(), err
+
+		if _, err := io.CopyN(io.Discard, multiplexed, length-kept); err != nil {
+			return joined.String(), err
 		}
 	}
 }
 
-// Clean removes everything left behind by interrupted runs.
+type volume struct {
+	Name string `json:"Name"`
+}
+
+type volumeList struct {
+	Volumes []volume `json:"Volumes"`
+}
+
 func (c *Client) Clean(ctx context.Context) (int, error) {
-	q := url.Values{"filters": {`{"label":["` + Label + `"]}`}}
-	var cs []struct{ Id string }
-	qa := url.Values{"all": {"1"}, "filters": q["filters"]}
-	if err := c.call(ctx, http.MethodGet, "/containers/json", qa, nil, &cs); err != nil {
-		return 0, err
+	var (
+		containers []created
+		volumes    volumeList
+		removed    int
+	)
+
+	labelled := `{"label":["` + Label + `"]}`
+
+	query := url.Values{"all": {"1"}, "filters": {labelled}}
+	if err := c.call(ctx, http.MethodGet, "/containers/json", query, nil, &containers); err != nil {
+		return removed, err
 	}
-	n := 0
-	for _, x := range cs {
-		if err := c.Remove(ctx, x.Id); err != nil {
-			return n, err
+
+	for _, container := range containers {
+		if err := c.RemoveWithAnonymousVolumes(ctx, container.ID); err != nil {
+			return removed, err
 		}
-		n++
+
+		removed++
 	}
-	var vs struct{ Volumes []struct{ Name string } }
-	if err := c.call(ctx, http.MethodGet, "/volumes", q, nil, &vs); err != nil {
-		return n, err
+
+	query = url.Values{"filters": {labelled}}
+	if err := c.call(ctx, http.MethodGet, "/volumes", query, nil, &volumes); err != nil {
+		return removed, err
 	}
-	for _, v := range vs.Volumes {
-		if err := c.RemoveVolume(ctx, v.Name); err != nil {
-			return n, err
+
+	for _, found := range volumes.Volumes {
+		if err := c.RemoveVolume(ctx, found.Name); err != nil {
+			return removed, err
 		}
-		n++
+
+		removed++
 	}
-	return n, nil
+
+	return removed, nil
+}
+
+func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
+	res, err := c.do(ctx, method, path, query, body)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+
+	if out == nil {
+		_, err = io.Copy(io.Discard, res.Body)
+
+		return err
+	}
+
+	return json.NewDecoder(res.Body).Decode(out)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
+	var payload io.Reader
+
+	if body != nil {
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+
+		payload = bytes.NewReader(encoded)
+	}
+
+	target := baseURL + "/v" + c.apiVersion + path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+
+	req, err := http.NewRequestWithContext(ctx, method, target, payload)
+	if err != nil {
+		return nil, err
+	}
+
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	res, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+
+	if res.StatusCode >= http.StatusMultipleChoices && res.StatusCode != http.StatusNotModified {
+		defer res.Body.Close()
+
+		return nil, apiError(res)
+	}
+
+	return res, nil
+}
+
+type errorBody struct {
+	Message string `json:"message"`
+}
+
+func apiError(res *http.Response) *APIError {
+	var body errorBody
+
+	raw, _ := io.ReadAll(io.LimitReader(res.Body, errorBodyLimit)) //nolint:errcheck
+	if json.Unmarshal(raw, &body) != nil || body.Message == "" {
+		body.Message = strings.TrimSpace(string(raw))
+	}
+
+	return &APIError{res.StatusCode, body.Message}
 }
