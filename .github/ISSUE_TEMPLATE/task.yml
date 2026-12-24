@@ -1,0 +1,45 @@
+name: "Task"
+description: "Planned work"
+title: "task: "
+labels: ["tooling"]
+body:
+  - type: markdown
+    attributes:
+      value: Search the issues first. Remove secrets from everything you paste.
+  - type: textarea
+    id: goal
+    attributes:
+      label: "Goal"
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: "Why"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: "Scope"
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: "Out of scope"
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: "Done when"
+      value: "- [ ] \n"
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: "Constraints"
+    validations:
+      required: false

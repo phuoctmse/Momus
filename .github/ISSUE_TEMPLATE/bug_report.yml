@@ -1,0 +1,54 @@
+name: "Bug report"
+description: "momus itself fails or behaves wrongly"
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Search the issues first. Remove secrets from everything you paste.
+  - type: textarea
+    id: summary
+    attributes:
+      label: "Summary"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Include the momus command, with secrets removed."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: "Actual"
+      description: "The output of momus, with secrets removed."
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: "Environment"
+      value: "momus version (momus -version):\ndocker version:\nOS:\n"
+    validations:
+      required: true
+  - type: textarea
+    id: impact
+    attributes:
+      label: "Impact"
+    validations:
+      required: true
+  - type: textarea
+    id: cause
+    attributes:
+      label: "Suspected cause"
+      description: "Only if known."
+    validations:
+      required: false
