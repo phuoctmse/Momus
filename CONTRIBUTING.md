@@ -34,7 +34,7 @@ go test ./...
 go test -tags e2e -count=1 ./e2e
 ```
 
-The first two need no Docker. The last one needs Docker and no registry. It
+The first two need no Docker. The unit tests also fail when code has a comment. The last one needs Docker and no registry. It
 fails if any container or volume with momus's label exists, so do not run it
 while momus or another test run is using the same Docker.
 
@@ -59,6 +59,16 @@ scripts/dev.ps1 run <momus arguments>
 scripts/dev.ps1 test
 scripts/dev.ps1 e2e
 ```
+
+## Run the linter
+
+```sh
+go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run
+```
+
+Use this version. Another one finds other things. CI also runs shellcheck,
+PSScriptAnalyzer and actionlint, see the `scripts` job in
+[ci.yml](.github/workflows/ci.yml).
 
 ## A new check
 
@@ -98,6 +108,13 @@ Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/):
 | `fix(compare): mask passwords in URLs` | `Fixed masking.` | no type, past tense, capital, period |
 | `feat: add a check for the working folder` | `feat: Added a new check` | capital, past tense |
 | `docs: explain the exit codes` | `update README` | no type |
+
+CI checks every commit and the pull request title. To check each message when
+you commit, turn on the hook. It needs Go:
+
+```sh
+git config core.hooksPath .githooks
+```
 
 ## Pull requests
 

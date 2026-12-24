@@ -27,6 +27,7 @@ Masking:
 
 ## Checklist
 
+- [ ] `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run` finds nothing
 - [ ] `go vet -tags e2e ./...` passes
 - [ ] `go test ./...` passes
 - [ ] `go test -tags e2e -count=1 ./e2e` passes

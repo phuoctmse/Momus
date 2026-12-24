@@ -13,6 +13,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the reason.
 - Flags: `-e`, `-v`, `-user`, `-ready`, `-write`, `-read`, `-health`,
   `-timeout`, `-settle`, `-stop-timeout`, `-allow-network` and `-json`.
+- `momus -version` prints the version, the commit and the Go version.
 - `momus clean` removes containers and volumes left by interrupted runs.
 - Exit codes: 0 nothing broke, 1 something broke, 2 could not compare.
 - Containers have no network by default.

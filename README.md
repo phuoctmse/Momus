@@ -66,6 +66,8 @@ scripts/dev.ps1 e2e
 
 `scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
 
+`momus -version` prints the version, the commit and the Go version.
+
 Exit code: `0` nothing broke, `1` something broke, `2` could not compare (for
 example, the old image itself does not start).
 
