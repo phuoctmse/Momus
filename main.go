@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -29,6 +30,24 @@ Exit code: 0 nothing broke, 1 something broke, 2 could not compare.
 
 Flags:
 `
+
+var version string
+
+func versionLine(override string, bi *debug.BuildInfo) string {
+	v, commit := override, "unknown"
+	if v == "" {
+		v = bi.Main.Version
+	}
+	if v == "" {
+		v = "(devel)"
+	}
+	for _, s := range bi.Settings {
+		if s.Key == "vcs.revision" {
+			commit = s.Value
+		}
+	}
+	return fmt.Sprintf("momus %s (commit %s, %s)", v, commit, bi.GoVersion)
+}
 
 type list []string
 
@@ -64,10 +83,19 @@ func run(ctx context.Context) int {
 	fs.DurationVar(&o.StopGrace, "stop-timeout", 10*time.Second, "how long an image may take to stop")
 	fs.BoolVar(&o.AllowNetwork, "allow-network", false, "give the containers network access; they can then reach real systems")
 	asJSON := fs.Bool("json", false, "print the report as JSON")
+	showVersion := fs.Bool("version", false, "print the version, commit and Go version, then exit")
 	if err := fs.Parse(os.Args[1:]); errors.Is(err, flag.ErrHelp) {
 		return 0
 	} else if err != nil {
 		return 2
+	}
+	if *showVersion {
+		bi, ok := debug.ReadBuildInfo()
+		if !ok {
+			return fail(errors.New("this binary has no build information"))
+		}
+		fmt.Println(versionLine(version, bi))
+		return 0
 	}
 	if fs.NArg() == 1 && fs.Arg(0) == "clean" {
 		c, err := engine.New(ctx)
