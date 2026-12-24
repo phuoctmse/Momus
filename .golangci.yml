@@ -1,0 +1,157 @@
+version: "2"
+
+run:
+  build-tags: [e2e]
+  modules-download-mode: readonly
+
+linters:
+  default: all
+  disable:
+    - arangolint
+    - clickhouselint
+    - err113
+    - exhaustruct
+    - exhaustruct_v5
+    - ginkgolinter
+    - gocyclo
+    - godoclint
+    - godot
+    - godox
+    - goheader
+    - gomodguard
+    - gomodguard_v2
+    - loggercheck
+    - noinlineerr
+    - prealloc
+    - promlinter
+    - protogetter
+    - spancheck
+    - testifylint
+    - testpackage
+    - unqueryvet
+    - wrapcheck
+    - wsl
+    - zerologlint
+  settings:
+    cyclop:
+      max-complexity: 15
+    depguard:
+      rules:
+        standard-library-only:
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/phuoctmse/momus
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+      exclude-functions:
+        - (io.Closer).Close
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^(print|println)$
+        - pattern: ^fmt\.Print
+        - pattern: ^os\.(Stdout|Stderr)$
+    funlen:
+      lines: 60
+      statements: 40
+    gocognit:
+      min-complexity: 15
+    gosec:
+      excludes: [G104]
+    govet:
+      enable-all: true
+      disable: [fieldalignment]
+      settings:
+        shadow:
+          strict: false
+    lll:
+      line-length: 120
+      tab-width: 4
+    mnd:
+      ignored-numbers: ["2"]
+    nestif:
+      min-complexity: 4
+    nolintlint:
+      require-specific: true
+    revive:
+      enable-all-rules: true
+      rules:
+        - name: add-constant
+          disabled: true
+        - name: cognitive-complexity
+          disabled: true
+        - name: comments-density
+          disabled: true
+        - name: cyclomatic
+          disabled: true
+        - name: enforce-switch-style
+          arguments: [allowNoDefault]
+        - name: exported
+          disabled: true
+        - name: flag-parameter
+          disabled: true
+        - name: function-length
+          disabled: true
+        - name: line-length-limit
+          disabled: true
+        - name: max-public-structs
+          disabled: true
+        - name: package-comments
+          disabled: true
+        - name: unhandled-error
+          disabled: true
+    staticcheck:
+      checks: [all, -ST1000, -ST1020, -ST1021, -ST1022]
+    tagliatelle:
+      case:
+        rules:
+          json: camel
+        overrides:
+          - pkg: internal/engine
+            rules:
+              json: pascal
+            ignored-fields: [Message]
+    unused:
+      exported-fields-are-used: false
+    usetesting:
+      os-temp-dir: true
+      context-background: true
+      context-todo: true
+    varnamelen:
+      max-distance: 10
+      min-name-length: 2
+  exclusions:
+    warn-unused: true
+    rules:
+      - path: ^e2e/
+        linters: [paralleltest]
+      - path: ^e2e/fixture/
+        linters: [gosec]
+        text: "G204|G304|G702|G703"
+      - path: _test\.go$
+        linters: [gosec]
+        text: "G204"
+      - path: _test\.go$
+        linters: [goconst]
+      - path: (^|/)main\.go$
+        linters: [forbidigo]
+        text: os\.
+
+formatters:
+  enable: [gci, gofumpt]
+  settings:
+    gci:
+      sections: [standard, default, localmodule]
+    gofumpt:
+      extra:
+        group-params: true
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+  uniq-by-line: false
