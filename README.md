@@ -1,0 +1,111 @@
+# Momus
+
+**The god who finds fault. Now he reviews your container images.**
+
+Can the new image replace the old one? Momus runs two images the same way, side
+by side, and reports what would break if you swapped them: data that no longer
+lands in your volume, old data the new image cannot read, health commands that
+stopped working, ports that closed, a shutdown that turned into a kill.
+
+You name the two images. It compares what they do, so there is no rule to write
+for each product.
+
+> Early prototype. See [What it has been tested on](#what-it-has-been-tested-on).
+
+## Example
+
+A PostgreSQL image that keeps its data in another folder looks healthy after the
+swap, then loses everything when the container is recreated:
+
+```console
+$ momus -e POSTGRES_PASSWORD=... pg-sim:official pg-sim:hardened
+
+ok     start           both start
+BREAK  data placement  the old image wrote 969 files to /var/lib/postgresql/data, the new one wrote none there; it wrote to /var/lib/postgresql/16/data (969 files, 38.4 MB) instead, which is deleted with the container
+...
+note   user            uid 999 became 70; files owned by the old uid may not be writable
+```
+
+## Build and run
+
+Needs Go 1.24+ and Docker on Linux, macOS or WSL. There are no Go dependencies.
+
+```sh
+go build -o momus .
+docker pull OLD && docker pull NEW
+./momus -e NAME=value OLD NEW
+```
+
+`scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
+
+Exit code: `0` nothing broke, `1` something broke, `2` could not compare (for
+example, the old image itself does not start).
+
+## Checks
+
+| Check | Breaks when | Needs |
+| --- | --- | --- |
+| start | the new image exits or never becomes ready | |
+| data placement | the old image writes to the volume, the new one does not | a volume |
+| recreate | data is gone once the container is recreated | `-write`, `-read` |
+| old data | the new image cannot start on, or read, the old image's data | `-read` to be sure |
+| health command | your Compose health command fails on the new image | `-health` |
+| ports | a port that was reachable is closed or loopback-only | Docker on the same machine |
+| user | never breaks; notes that the uid changed | |
+| shutdown | the new image ignores the stop signal and is killed | |
+
+A check that could not run is printed as `-` with the reason. It is never
+counted as passed.
+
+`-ready`, `-write` and `-read` run without a shell, so they work on images that
+have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
+Volumes default to the `VOLUME`s of the old image.
+
+## Safety
+
+- **Your data is never mounted.** Only temporary volumes are used; `-v` refuses
+  host folders and existing volumes.
+- **No network by default.** The containers cannot send mail, run migrations or
+  read a queue. `-allow-network` turns that off.
+- **Environment values are hidden** in every line momus prints. Short or
+  numeric values are shown unless the variable's name looks sensitive.
+- **Nothing is collected or sent.**
+- Access to Docker is equivalent to root on the machine. Do not run images from
+  untrusted pull requests on a shared runner.
+- If momus itself is killed, `momus clean` removes what it left behind.
+  It removes only resources with momus's label, including those of a run
+  that is still going.
+
+## Limits
+
+- One container at a time: no Compose files, no dependencies between services.
+- No `command` override, read-only root file system, capabilities or memory limits.
+- `ports` is skipped when Docker runs in a VM, as Docker Desktop does.
+- Some data folders are expected to be thrown away and are ignored: `/tmp`,
+  `/run`, `/var/cache`, `/var/log`.
+- "No break found" means these checks found none. It does not prove the swap is safe.
+
+## What it has been tested on
+
+- Ten small images built `FROM scratch`: eight broken in one way each, two that
+  behave alike and must raise nothing (`e2e/`).
+- Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
+  the official and the hardened image.
+
+It has not yet been run on images pulled from a registry.
+
+## Tests
+
+```sh
+go test ./...                       # fast, no Docker
+go test -tags e2e -count=1 ./e2e    # about a minute, needs Docker, no registry
+```
+
+## The name
+
+In a fable of Aesop, Momus judged what Zeus, Poseidon and Athena had made, and
+found fault with all three. He was later thrown out of Olympus.
+
+## License
+
+Apache-2.0. Not affiliated with Docker, Inc.
