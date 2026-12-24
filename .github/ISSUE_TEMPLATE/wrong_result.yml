@@ -1,0 +1,58 @@
+name: "Wrong result"
+description: "momus missed a break or reported a false one"
+title: "wrong result: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Search the issues first. Remove secrets from everything you paste.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: "Kind"
+      options:
+        - Missed break
+        - False break
+    validations:
+      required: true
+  - type: input
+    id: old
+    attributes:
+      label: "Old image"
+    validations:
+      required: true
+  - type: input
+    id: new
+    attributes:
+      label: "New image"
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: "Command"
+      description: "With secrets removed."
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: "Output"
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: "Expected result"
+      description: "What differs between the images, and how you know."
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: "Environment"
+      value: "momus version (momus -version):\ndocker version:\nOS:\n"
+    validations:
+      required: true
