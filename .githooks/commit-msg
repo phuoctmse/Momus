@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+message=$(git stripspace --strip-comments <"$1")
+printf '%s\n' "${message}" | go run ./tools/commitcheck -stdin
