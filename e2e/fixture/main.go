@@ -1,8 +1,8 @@
-// Command fixture is a tiny data service. The end-to-end tests put it in
-// images built FROM scratch, each broken in one way.
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -13,52 +13,91 @@ import (
 	"syscall"
 )
 
-func main() {
-	dir := os.Getenv("DATA")
-	file := filepath.Join(dir, "value")
-	if filepath.Base(os.Args[0]) == "sh" { // stands in for a shell: sh -c "cmd args"
-		f := strings.Fields(os.Args[2])
-		c := exec.Command(f[0], f[1:]...)
-		c.Stdout, c.Stderr = os.Stdout, os.Stderr
-		check(c.Run())
-		return
-	}
-	switch os.Args[1] {
-	case "put":
-		check(os.WriteFile(file, []byte(os.Args[2]), 0o600))
-	case "get":
-		b, err := os.ReadFile(file)
-		check(err)
-		fmt.Println(string(b))
-	case "ok":
-	case "offline":
-		ifs, err := net.Interfaces()
-		check(err)
-		for _, i := range ifs {
-			if i.Flags&net.FlagLoopback == 0 && i.Flags&net.FlagUp != 0 {
-				check(fmt.Errorf("network interface %s is up", i.Name))
-			}
-		}
-	case "serve":
-		if os.Getenv("CRASH") != "" {
-			check(fmt.Errorf("cannot log in with %s", os.Getenv("DB_PASSWORD")))
-		}
-		check(os.WriteFile(filepath.Join(dir, "started"), nil, 0o600))
-		_, err := net.Listen("tcp", os.Getenv("LISTEN"))
-		check(err)
-		ch := make(chan os.Signal, 1)
-		signal.Notify(ch, syscall.SIGTERM)
-		for range ch {
-			if os.Getenv("STUBBORN") == "" {
-				return
-			}
-		}
-	}
-}
+const ownerOnly = 0o600
 
-func check(err error) {
-	if err != nil {
+func main() {
+	if err := run(context.Background(), filepath.Base(os.Args[0]), os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
+}
+
+func run(ctx context.Context, name string, args []string) error {
+	folder := os.Getenv("DATA")
+	stored := filepath.Join(folder, "value")
+
+	if name == "sh" {
+		return runAsShell(ctx, args[1])
+	}
+
+	switch args[0] {
+	case "put":
+		return os.WriteFile(stored, []byte(args[1]), ownerOnly)
+	case "get":
+		value, err := os.ReadFile(stored)
+		if err != nil {
+			return err
+		}
+
+		fmt.Fprintln(os.Stdout, string(value))
+
+		return nil
+	case "ok":
+		return nil
+	case "offline":
+		return checkOffline()
+	case "serve":
+		return serve(ctx, folder)
+	default:
+		return fmt.Errorf("unknown command %s", args[0])
+	}
+}
+
+func runAsShell(ctx context.Context, line string) error {
+	words := strings.Fields(line)
+	command := exec.CommandContext(ctx, words[0], words[1:]...)
+	command.Stdout, command.Stderr = os.Stdout, os.Stderr
+
+	return command.Run()
+}
+
+func checkOffline() error {
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return err
+	}
+
+	for _, found := range interfaces {
+		if found.Flags&net.FlagLoopback == 0 && found.Flags&net.FlagUp != 0 {
+			return fmt.Errorf("network interface %s is up", found.Name)
+		}
+	}
+
+	return nil
+}
+
+func serve(ctx context.Context, folder string) error {
+	if os.Getenv("CRASH") != "" {
+		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
+	}
+
+	if err := os.WriteFile(filepath.Join(folder, "started"), nil, ownerOnly); err != nil {
+		return err
+	}
+
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
+	if err != nil {
+		return err
+	}
+
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, syscall.SIGTERM)
+
+	for range stop {
+		if os.Getenv("STUBBORN") == "" {
+			break
+		}
+	}
+
+	return listener.Close()
 }

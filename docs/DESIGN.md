@@ -1,0 +1,114 @@
+# Design
+
+Code in this repository has no comments. This file holds the reasons that the
+code cannot show.
+
+## Running the two images
+
+- Both images run at the same time and with the same options.
+- Each image gets its own temporary volumes. It runs twice: once from empty,
+  then again on the same volumes after its container is deleted. The second run
+  shows whether the data survives.
+- After that, the new image starts once on the volumes that the old image wrote.
+- People mount what the old image documents, so its `VOLUME`s are the default
+  for `-v`.
+- If the old image itself does not work, there is nothing to compare with. momus
+  then stops with a `BaselineError`.
+
+## Creating and cleaning up
+
+- Creating a container or a volume is never cancelled. Docker would finish it
+  after the cleanup had already looked for it, and it would stay behind.
+- Cleanup also runs when the run was interrupted. It uses a context that keeps
+  the values of the run but not its cancellation, with its own time limit.
+- Containers are removed by name, and the removal is set up before the
+  container is created. So it also covers a container that was created just as
+  the run was interrupted. A container that does not exist is not an error.
+- Removing a container also removes its anonymous volumes.
+- The first container is removed before the second one starts, and again at the
+  end. The second time is for runs that stop halfway, and does nothing otherwise.
+- Every resource has the label `io.github.phuoctmse.momus`. `momus clean` finds
+  what to remove by that label.
+
+## Readiness
+
+- Readiness is, in this order: the `-ready` command, the image's `HEALTHCHECK`,
+  or staying up for the `-settle` time when there is nothing to ask.
+- It takes two passes in a row. Some images start a temporary server first, set
+  it up, and then restart.
+- When the `-ready` command cannot be started, momus asks again. The container
+  may have just exited, and the next look at it says so with its exit code.
+- A `-ready` command that is not in the image ends the wait at once.
+
+## Commands without a shell
+
+- `-ready`, `-write` and `-read` are split into arguments by momus. Images
+  without a shell can then run them. Quotes and backslashes work.
+- Docker reports a missing command in two ways: as an error when it starts, or
+  as exit code 126 or 127 with a message. Both count as missing. A missing
+  command says nothing about the data, so `recreate` and `old data` are skipped.
+
+## Where data goes
+
+- Sizes come from the tar stream of Docker's archive endpoint. That needs no
+  shell in the image and no root on the host.
+- Anonymous volumes count as outside the volumes under test. They disappear with
+  the container too.
+- Docker's change list names every folder above a change. momus keeps the top
+  of each new tree and the files that were modified in place.
+- When three or more things were written in one folder, the folder is reported
+  once.
+- Some places are expected to be thrown away and are ignored, such as `/tmp`,
+  `/run`, `/var/cache` and `/var/log`.
+
+## Ports
+
+- Ports are read from the host's `/proc`, so the image needs no tools.
+- If the container's ID is not in that process's cgroup, Docker runs in another
+  machine or VM. The ports are then unknown, and the check is skipped.
+- Loopback sockets are left out because other containers cannot reach them.
+  Ports from 32768 up are left out because they are usually assigned at random.
+
+## Shutdown
+
+- An image counts as killed when it exits with code 137 and took the whole stop
+  time, less a small tolerance.
+
+## Masking
+
+- Progress lines, errors and check details all pass through the masker before
+  they are returned or printed.
+- Plain numbers, booleans and values under four characters stay visible, unless
+  the variable's name looks sensitive. Hiding every `1` would make the report
+  unreadable.
+- The password inside a URL is hidden on its own too, both as written and
+  decoded.
+- Longer values are replaced first, so a value that contains another one is
+  hidden whole.
+
+## Docker API
+
+- The client covers only the calls momus needs, over a unix socket. The host
+  name in `http://docker` is a placeholder, and nothing leaves the machine.
+- Output of a command and logs are kept up to 64 KiB. The rest is read and
+  dropped, so the stream still ends properly.
+- When the body of an error answer cannot be read to the end, the part that
+  arrived is still the best message there is.
+
+## End-to-end tests
+
+- Every image is built `FROM scratch`, so no registry is needed. Later lines in
+  a Dockerfile override earlier ones, so most broken images only add a line.
+- `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
+  shell and runs the words of `sh -c "..."` as a command.
+- The tests share one Docker and check that nothing is left behind, so they do
+  not run in parallel.
+
+## Comment check
+
+- `tools/nocomments` uses `go/parser` for Go. The other file types have small
+  scanners of their own, because the standard library has none for them.
+- PowerShell reads `$a#b` as a comment but `echo a#b` as one word. The check
+  refuses every `#` outside quotes there. Put such a word in quotes.
+- A `#` in a YAML block scalar is text for YAML, so the check accepts it. This
+  includes shell comments in the `run: |` steps of a workflow. Review those.

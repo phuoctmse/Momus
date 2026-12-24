@@ -1,6 +1,4 @@
 #!/bin/sh
-# Compare two PostgreSQL images with every check switched on.
-# Usage: scripts/postgres.sh OLD_IMAGE NEW_IMAGE
 set -eu
 [ $# -ge 2 ] || { echo "usage: $0 OLD_IMAGE NEW_IMAGE" >&2; exit 2; }
 cd "$(dirname "$0")/.."
