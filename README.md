@@ -47,7 +47,8 @@ go install github.com/phuoctmse/momus@latest
 
 ## Build and run
 
-Needs Go 1.27+ and Docker on Linux, macOS or WSL. There are no Go dependencies.
+Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
+dependencies.
 
 ```sh
 go build -o momus .
@@ -55,14 +56,19 @@ docker pull OLD && docker pull NEW
 ./momus -e NAME=value OLD NEW
 ```
 
-momus needs a unix socket, so it does not run natively on Windows. There, use
-`scripts/dev.ps1`:
+On Windows, build `momus.exe` with `go build -o momus.exe .`. It reaches Docker
+through its named pipe, and the `ports` check is skipped. This is new and has
+not yet been tried with a real Docker. `scripts/dev.ps1` runs momus in a Linux
+container instead, where the `ports` check works too:
 
 ```powershell
 scripts/dev.ps1 run <momus arguments>
 scripts/dev.ps1 test
 scripts/dev.ps1 e2e
 ```
+
+`DOCKER_HOST` can name another unix socket (`unix:///path`) or, on Windows,
+another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
 
@@ -110,7 +116,8 @@ Volumes default to the `VOLUME`s of the old image.
 
 - One container at a time: no Compose files, no dependencies between services.
 - No `command` override, read-only root file system, capabilities or memory limits.
-- `ports` is skipped when Docker runs in a VM, as Docker Desktop does.
+- `ports` is skipped when Docker runs in a VM, as Docker Desktop does, and always
+  in `momus.exe`.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.

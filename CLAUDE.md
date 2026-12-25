@@ -20,7 +20,8 @@ Compares how two container images behave. Read README.md first.
 
 - `main.go`: output, exit codes
 - `input.go`: flags
-- `internal/engine/client.go`: Docker Engine API over the unix socket
+- `internal/engine/client.go`: Docker Engine API
+- `internal/engine/host.go`, `pipe_windows.go`: `DOCKER_HOST`, unix socket, named pipe
 - `internal/compare/compare.go`: runs both images, volumes, the upgrade run
 - `internal/compare/observe.go`: runs one image, collects facts
 - `internal/compare/written.go`, `ports.go`: where data went, open ports
@@ -47,8 +48,10 @@ A new check needs one image that breaks it, and `base` and `rebuilt` must stay a
 
 ## On Windows
 
-momus needs a unix socket, so it does not run natively. Use `scripts/dev.ps1`
-with Go and Docker Desktop (Linux containers):
+`momus.exe` reaches Docker through its named pipe and skips `ports`. It has not
+been tried with a real Docker. `go test ./...` runs natively and tests the pipe.
+For every check, use `scripts/dev.ps1` with Go and Docker Desktop (Linux
+containers):
 
 - `scripts/dev.ps1 test`: vet and unit tests, no Docker
 - `scripts/dev.ps1 run [flags] OLD NEW`: momus, with its own flags and exit code
