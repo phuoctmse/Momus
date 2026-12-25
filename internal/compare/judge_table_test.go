@@ -1,0 +1,424 @@
+package compare
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/phuoctmse/momus/internal/engine"
+)
+
+type situation struct {
+	oldFacts, newFacts Facts
+	result             upgrade
+	options            Options
+}
+
+type judgeCase struct {
+	name   string
+	change func(seen *situation)
+	want   Status
+	detail string
+}
+
+func answered(output string) Probe {
+	return Probe{Ran: true, OK: true, Output: output}
+}
+
+func failed(output string) Probe {
+	return Probe{Ran: true, Output: output}
+}
+
+func missing() Probe {
+	return Probe{Ran: true, CommandMissing: true, Output: "not found"}
+}
+
+func wrote(files int) engine.Tally {
+	return engine.Tally{Files: files, Bytes: 10}
+}
+
+func healthyFacts() Facts {
+	return Facts{
+		Started:    true,
+		Write:      answered(""),
+		Read:       answered("42"),
+		Health:     answered(""),
+		UIDs:       []string{"999"},
+		Ports:      []string{"80"},
+		PortsKnown: true,
+		Volumes:    map[string]engine.Tally{"/data": wrote(3)},
+		StopTime:   500 * time.Millisecond,
+		Restarted:  true,
+		ReadAgain:  answered("42"),
+	}
+}
+
+func healthy() situation {
+	return situation{
+		oldFacts: healthyFacts(),
+		newFacts: healthyFacts(),
+		result:   upgrade{ran: true, read: answered("42")},
+		options:  Options{Volumes: []string{"/data"}, StopGrace: 10 * time.Second},
+	}
+}
+
+func (seen *situation) judge() []Check {
+	return judge(seen.oldFacts, seen.newFacts, seen.result, seen.options)
+}
+
+func expectCheck(t *testing.T, checks []Check, name string, want judgeCase) {
+	t.Helper()
+
+	at := slices.IndexFunc(checks, func(check Check) bool { return check.Name == name })
+	if at < 0 {
+		t.Errorf("%s: there is no %q check", want.name, name)
+
+		return
+	}
+
+	if got := checks[at]; got.Status != want.want || !strings.Contains(got.Detail, want.detail) {
+		t.Errorf("%s: got %+v, want %s with %q", want.name, got, want.want, want.detail)
+	}
+}
+
+func expectCases(t *testing.T, check string, cases []judgeCase) {
+	t.Helper()
+
+	for _, test := range cases {
+		seen := healthy()
+		test.change(&seen)
+		expectCheck(t, seen.judge(), check, test)
+	}
+}
+
+func expectEveryCheckOnce(t *testing.T, checks []Check) {
+	t.Helper()
+
+	var got []string
+	for _, check := range checks {
+		got = append(got, check.Name)
+	}
+
+	want := []string{
+		checkStart, checkPlacement, checkRecreate, checkOldData, checkHealth, checkPorts, checkUser, checkShutdown,
+	}
+
+	slices.Sort(got)
+	slices.Sort(want)
+
+	if !slices.Equal(got, want) {
+		t.Errorf("got the checks %q, want %q", got, want)
+	}
+}
+
+func TestJudgeHealthy(t *testing.T) {
+	t.Parallel()
+
+	seen := healthy()
+	checks := seen.judge()
+	expectEveryCheckOnce(t, checks)
+
+	for name, detail := range map[string]string{
+		checkStart:     "both start",
+		checkPlacement: "both write to /data",
+		checkRecreate:  "data survives in both",
+		checkOldData:   "reads data written by the old one",
+		checkHealth:    "works on both",
+		checkPorts:     "both listen on 80",
+		checkUser:      "both run as uid 999",
+		checkShutdown:  "both stop on their own with exit code 0",
+	} {
+		expectCheck(t, checks, name, judgeCase{name: "healthy", want: OK, detail: detail})
+	}
+}
+
+func TestJudgeNewImageDoesNotStart(t *testing.T) {
+	t.Parallel()
+
+	seen := healthy()
+	seen.newFacts = Facts{StartError: "exited with code 1"}
+	seen.result = upgrade{ran: true, startError: "exited with code 2"}
+
+	checks := seen.judge()
+	expectEveryCheckOnce(t, checks)
+	expectCheck(t, checks, checkStart, judgeCase{
+		name: "no start", want: Break, detail: "the new image exited with code 1",
+	})
+	expectCheck(t, checks, checkOldData, judgeCase{
+		name: "no start on old data", want: Break, detail: "the new image exited with code 2",
+	})
+
+	for _, name := range []string{
+		checkPlacement, checkRecreate, checkHealth, checkPorts, checkUser, checkShutdown,
+	} {
+		expectCheck(t, checks, name, judgeCase{
+			name: "not checked", want: Skip, detail: "the new image did not start",
+		})
+	}
+
+	seen.result = upgrade{ran: true, read: answered("42")}
+	expectCheck(t, seen.judge(), checkOldData, judgeCase{
+		name: "starts on old data only", want: OK, detail: "reads data written by the old one",
+	})
+}
+
+func TestJudgePlacement(t *testing.T) {
+	t.Parallel()
+
+	stray := []Stray{{Path: "/var/db", Tally: wrote(2)}}
+
+	expectCases(t, checkPlacement, []judgeCase{
+		{"no volumes", func(seen *situation) {
+			seen.options.Volumes = nil
+			seen.newFacts.Strays = stray
+		}, Skip, "no volumes"},
+		{"the new image writes nothing to the volume", func(seen *situation) {
+			seen.newFacts.Volumes = nil
+		}, Break, "the old image wrote 3 files to /data, the new one wrote none there"},
+		{"the new image writes elsewhere instead", func(seen *situation) {
+			seen.newFacts.Volumes = nil
+			seen.newFacts.Strays = stray
+		}, Break, "it wrote to /var/db (2 files, 10 B) instead"},
+		{"one of two volumes is lost", func(seen *situation) {
+			seen.options.Volumes = []string{"/data", "/more"}
+			seen.oldFacts.Volumes["/more"] = wrote(7)
+		}, Break, "wrote 7 files to /more"},
+		{"the new image also writes elsewhere", func(seen *situation) {
+			seen.newFacts.Strays = stray
+		}, Note, "also writes outside the volumes: /var/db (2 files, 10 B)"},
+		{"both images write elsewhere", func(seen *situation) {
+			seen.oldFacts.Strays = stray
+			seen.newFacts.Strays = stray
+		}, OK, "both write to /data"},
+		{"the old image wrote to no volume", func(seen *situation) {
+			seen.options.Volumes = []string{"/data", "/more"}
+			seen.oldFacts.Volumes = nil
+		}, Skip, "the old image wrote nothing to /data, /more; add -write"},
+		{"unused volumes and data elsewhere", func(seen *situation) {
+			seen.oldFacts.Volumes = nil
+			seen.newFacts.Strays = stray
+		}, Note, "also writes outside the volumes"},
+		{"the old image wrote to one of two volumes", func(seen *situation) {
+			seen.options.Volumes = []string{"/data", "/more"}
+		}, OK, "both write to /data"},
+	})
+}
+
+func TestNewPlaces(t *testing.T) {
+	t.Parallel()
+
+	strays := []Stray{
+		{Path: "/a", Files: 1, Bytes: kilobyte - 1},
+		{Path: "/b", Files: 2, Bytes: kilobyte},
+		{Path: "/c", Files: 3, Bytes: megabyte - kilobyte},
+		{Path: "/d", Files: 4, Bytes: megabyte + megabyte/2},
+		{Path: "/e", Tally: wrote(5)},
+		{Path: "/f", Tally: wrote(6)},
+	}
+	listed := []string{
+		"/a (1 files, 1023 B)", "/b (2 files, 1.0 KB)", "/c (3 files, 1023.0 KB)", "/d (4 files, 1.5 MB)",
+	}
+
+	for _, test := range []struct {
+		name                 string
+		oldStrays, newStrays []Stray
+		want                 []string
+	}{
+		{"none", nil, nil, nil},
+		{"all known", strays, strays, nil},
+		{"the most that is listed", nil, strays[:4], listed},
+		{"one too many", nil, strays[:5], append(slices.Clone(listed), "1 more")},
+		{"two too many", nil, strays, append(slices.Clone(listed), "2 more")},
+		{"known ones do not count", strays[4:], strays, listed},
+	} {
+		if got := newPlaces(test.oldStrays, test.newStrays); !slices.Equal(got, test.want) {
+			t.Errorf("%s: got %q, want %q", test.name, got, test.want)
+		}
+	}
+}
+
+func TestJudgeRecreate(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkRecreate, []judgeCase{
+		{"no volumes", func(seen *situation) {
+			seen.options.Volumes = nil
+		}, Skip, "no volumes"},
+		{"neither image restarts", func(seen *situation) {
+			seen.oldFacts.Restarted = false
+			seen.newFacts.Restarted = false
+		}, Skip, "the old image does not restart"},
+		{"only the new image does not restart", func(seen *situation) {
+			seen.newFacts.Restarted = false
+			seen.newFacts.RestartError = "exited with code 3"
+		}, Break, "after recreating the container, the new image exited with code 3"},
+		{"nothing was read", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = Probe{}, Probe{}
+			seen.newFacts.Read, seen.newFacts.ReadAgain = Probe{}, Probe{}
+		}, Skip, "the data was not read back"},
+		{"neither image keeps the data", func(seen *situation) {
+			seen.oldFacts.ReadAgain = answered("")
+			seen.newFacts.ReadAgain = answered("")
+		}, Skip, "the old image does not keep the -write data either"},
+		{"the old image cannot read again", func(seen *situation) {
+			seen.oldFacts.ReadAgain = failed("42")
+		}, Skip, "the old image does not keep the -write data either"},
+	})
+}
+
+func TestJudgeKeptData(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkRecreate, []judgeCase{
+		{"the write command is missing", func(seen *situation) {
+			seen.newFacts.Write = missing()
+		}, Skip, "the -write or -read command is not in the new image"},
+		{"the read command is missing", func(seen *situation) {
+			seen.newFacts.Read = missing()
+		}, Skip, "the -write or -read command is not in the new image"},
+		{"the write command fails", func(seen *situation) {
+			seen.newFacts.Write = failed("read-only\nmore")
+			seen.newFacts.Read = failed("no table")
+		}, Break, "the -write command fails on the new image: read-only"},
+		{"the read command fails", func(seen *situation) {
+			seen.newFacts.Read = failed("no table\nmore")
+		}, Break, "the -read command fails on the new image: no table"},
+		{"the data changed", func(seen *situation) {
+			seen.newFacts.ReadAgain = answered("\n0\nrows")
+		}, Break, "DATA LOST: it was readable, then gone once the container was recreated (0)"},
+		{"the data cannot be read again", func(seen *situation) {
+			seen.newFacts.ReadAgain = failed("42")
+		}, Break, "DATA LOST"},
+		{"the data is gone without a word", func(seen *situation) {
+			seen.newFacts.ReadAgain = answered(" \n")
+		}, Break, "(no output)"},
+		{"there was no write command", func(seen *situation) {
+			seen.oldFacts.Write = Probe{}
+			seen.newFacts.Write = Probe{}
+		}, OK, "data survives in both"},
+	})
+}
+
+func TestJudgeDataFromTheOldImage(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkOldData, []judgeCase{
+		{"there was no data", func(seen *situation) {
+			seen.result = upgrade{}
+		}, Skip, "the old image left no data to try"},
+		{"the new image does not start on it", func(seen *situation) {
+			seen.result = upgrade{ran: true, startError: "exited with code 1"}
+		}, Break, "on data written by the old image, the new image exited with code 1"},
+		{"nothing was read", func(seen *situation) {
+			seen.result.read = Probe{}
+		}, Skip, "the new image starts on the old data, but it was not read back"},
+		{"the read command is missing", func(seen *situation) {
+			seen.result.read = missing()
+		}, Skip, "the -read command is not in the new image"},
+		{"the read command fails", func(seen *situation) {
+			seen.result.read = failed("42")
+		}, Break, "does not see data written by the old one (42)"},
+		{"the new image reads something else", func(seen *situation) {
+			seen.result.read = answered("0\nrows")
+		}, Break, "does not see data written by the old one (0)"},
+		{"the new image reads nothing", func(seen *situation) {
+			seen.result.read = answered("")
+		}, Break, "does not see data written by the old one (no output)"},
+	})
+}
+
+func TestJudgeHealth(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkHealth, []judgeCase{
+		{"the command fails on the new image", func(seen *situation) {
+			seen.newFacts.Health = failed("refused\nmore")
+		}, Break, "works on the old image, fails on the new one: refused"},
+		{"the command is missing in the new image", func(seen *situation) {
+			seen.newFacts.Health = missing()
+		}, Break, "fails on the new one: not found"},
+		{"the command works and the built-in one is gone", func(seen *situation) {
+			seen.oldFacts.HasHealthcheck = true
+		}, OK, "works on both"},
+		{"the built-in one is gone", func(seen *situation) {
+			seen.oldFacts.Health, seen.newFacts.Health = Probe{}, Probe{}
+			seen.oldFacts.HasHealthcheck = true
+		}, Note, "the old image has a built-in HEALTHCHECK, the new one has none"},
+		{"both have a built-in one", func(seen *situation) {
+			seen.oldFacts.Health, seen.newFacts.Health = Probe{}, Probe{}
+			seen.oldFacts.HasHealthcheck, seen.newFacts.HasHealthcheck = true, true
+		}, Skip, "add -health"},
+		{"there is nothing to run", func(seen *situation) {
+			seen.oldFacts.Health, seen.newFacts.Health = Probe{}, Probe{}
+		}, Skip, "add -health"},
+	})
+}
+
+func TestJudgePorts(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkPorts, []judgeCase{
+		{"the old ports are unknown", func(seen *situation) {
+			seen.oldFacts.Ports, seen.oldFacts.PortsKnown = nil, false
+		}, Skip, "its sockets are not visible"},
+		{"the new ports are unknown", func(seen *situation) {
+			seen.newFacts.Ports, seen.newFacts.PortsKnown = nil, false
+		}, Skip, "its sockets are not visible"},
+		{"ports closed", func(seen *situation) {
+			seen.oldFacts.Ports = []string{"80", "443", "8080"}
+		}, Break, "the new image no longer listens on 443, 8080"},
+		{"a port moved", func(seen *situation) {
+			seen.newFacts.Ports = []string{"8080"}
+		}, Break, "the new image no longer listens on 80"},
+		{"a port opened", func(seen *situation) {
+			seen.newFacts.Ports = []string{"80", "443"}
+		}, Note, "the new image also listens on 443"},
+		{"no ports", func(seen *situation) {
+			seen.oldFacts.Ports, seen.newFacts.Ports = nil, nil
+		}, OK, "neither listens on a reachable port"},
+	})
+}
+
+func TestJudgeUser(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkUser, []judgeCase{
+		{"another uid", func(seen *situation) {
+			seen.newFacts.UIDs = []string{"0"}
+		}, Note, "uid 999 became 0"},
+		{"one uid more", func(seen *situation) {
+			seen.newFacts.UIDs = []string{"0", "999"}
+		}, Note, "uid 999 became 0,999"},
+		{"one uid less", func(seen *situation) {
+			seen.oldFacts.UIDs = []string{"0", "999"}
+		}, Note, "uid 0,999 became 999"},
+		{"another order", func(seen *situation) {
+			seen.oldFacts.UIDs = []string{"0", "999"}
+			seen.newFacts.UIDs = []string{"999", "0"}
+		}, OK, "both run as uid 0,999"},
+	})
+}
+
+func TestJudgeShutdown(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkShutdown, []judgeCase{
+		{"only the new image is killed", func(seen *situation) {
+			seen.newFacts.Killed, seen.newFacts.ExitCode = true, exitKilled
+		}, Break, "the old image stops in 0.5s; the new one ignores the stop signal and is killed after 10s"},
+		{"both are killed", func(seen *situation) {
+			seen.oldFacts.Killed, seen.oldFacts.ExitCode = true, exitKilled
+			seen.newFacts.Killed, seen.newFacts.ExitCode = true, exitKilled
+		}, Note, "both ignore the stop signal and get killed"},
+		{"only the old image is killed", func(seen *situation) {
+			seen.oldFacts.Killed, seen.oldFacts.ExitCode = true, exitKilled
+		}, Note, "exit code 137 became 0"},
+		{"another exit code", func(seen *situation) {
+			seen.newFacts.ExitCode = 143
+		}, Note, "exit code 0 became 143"},
+		{"the same exit code", func(seen *situation) {
+			seen.oldFacts.ExitCode, seen.newFacts.ExitCode = 143, 143
+		}, OK, "both stop on their own with exit code 143"},
+	})
+}
