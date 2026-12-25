@@ -87,6 +87,11 @@ example, the old image itself does not start).
 A check that could not run is printed as `-` with the reason. It is never
 counted as passed.
 
+`-command` replaces the `CMD` of both images, like `command` in a Compose file:
+an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
+empty, each image runs its own command. momus splits it into arguments, so
+nothing expands variables in it.
+
 `-ready`, `-write` and `-read` run without a shell, so they work on images that
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 Volumes default to the `VOLUME`s of the old image.
@@ -99,6 +104,7 @@ Volumes default to the `VOLUME`s of the old image.
   read a queue. `-allow-network` turns that off.
 - **Environment values are hidden** in every line momus prints. Short or
   numeric values are shown unless the variable's name looks sensitive.
+  A secret written in `-command` is not hidden if an image prints it; use `-e`.
 - **Nothing is collected or sent.**
 - Access to Docker is equivalent to root on the machine. Do not run images from
   untrusted pull requests on a shared runner.
@@ -109,7 +115,7 @@ Volumes default to the `VOLUME`s of the old image.
 ## Limits
 
 - One container at a time: no Compose files, no dependencies between services.
-- No `command` override, read-only root file system, capabilities or memory limits.
+- No read-only root file system, capabilities or memory limits.
 - `ports` is skipped when Docker runs in a VM, as Docker Desktop does.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
@@ -117,8 +123,8 @@ Volumes default to the `VOLUME`s of the old image.
 
 ## What it has been tested on
 
-- Ten small images built `FROM scratch`: eight broken in one way each, two that
-  behave alike and must raise nothing (`e2e/`).
+- Twelve small images built `FROM scratch`: eight broken in one way each, two that
+  behave alike and must raise nothing, two for `-command` (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 

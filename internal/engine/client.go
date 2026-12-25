@@ -140,7 +140,7 @@ type Mount struct {
 
 type Spec struct {
 	Name, Image, User, Network string
-	Env                        []string
+	Env, Command               []string
 	Mounts                     []Mount
 }
 
@@ -156,6 +156,10 @@ func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
 		"Labels":     map[string]string{Label: "1"},
 		"HostConfig": map[string]any{"NetworkMode": spec.Network, "Mounts": spec.Mounts},
 	}
+	if len(spec.Command) > 0 {
+		body["Cmd"] = spec.Command
+	}
+
 	err := c.call(ctx, http.MethodPost, "/containers/create", url.Values{"name": {spec.Name}}, body, &container)
 
 	return container.ID, err
