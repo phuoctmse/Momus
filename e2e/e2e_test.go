@@ -37,6 +37,8 @@ const (
 	oldData   = "old data"
 )
 
+const memoryLimit = 64 << 20
+
 func dockerfiles() map[string]string {
 	withoutVolume := strings.Replace(base, "VOLUME /data\n", "", 1)
 	ownedByOther := strings.Replace(base,
@@ -52,6 +54,9 @@ func dockerfiles() map[string]string {
 		"loopback": base + "ENV LISTEN=127.0.0.1:8080\n",
 		"port":     base + "ENV LISTEN=0.0.0.0:9090\n",
 		"crash":    base + "ENV CRASH=1\n",
+		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
+		"root":     base + "USER 0\n",
+		"hungry":   base + "ENV HUNGRY=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 	}
 }
@@ -181,6 +186,67 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 
 			if len(test.onlyBreaks) == 0 && report.Count(compare.OK) != len(report.Checks) {
 				t.Errorf("same behaviour, but not every check is ok: %+v", report.Checks)
+			}
+		})
+	}
+}
+
+func checkBreaks(t *testing.T, options compare.Options, want []string, mentionedAs string) {
+	t.Helper()
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	breaks, details := breaksIn(report)
+	if !slices.Equal(breaks, want) || !strings.Contains(details, mentionedAs) {
+		t.Errorf("breaks = %q, want %q that mention %q\n%+v", breaks, want, mentionedAs, report.Checks)
+	}
+}
+
+func TestFindsWhatBreaksOnlyUnderALimit(t *testing.T) {
+	for _, test := range []struct {
+		image       string
+		limit       func(*compare.Options)
+		mentionedAs string
+	}{
+		{"writes", func(options *compare.Options) { options.ReadOnly = true }, "read-only file system"},
+		{"root", func(options *compare.Options) { options.CapDrop = []string{"ALL"} }, "permission denied"},
+		{"hungry", func(options *compare.Options) { options.Memory = memoryLimit }, "exited with code 137"},
+	} {
+		t.Run(test.image, func(t *testing.T) {
+			options := compareOptions("base", test.image)
+			options.Ready = nil
+
+			checkBreaks(t, options, nil, "")
+
+			test.limit(&options)
+			checkBreaks(t, options, []string{"start", oldData}, test.mentionedAs)
+
+			options.Old, options.New = options.New, options.Old
+
+			_, err := runMomus(t, options)
+			if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
+				t.Errorf("the old image breaks under the limit: err = %v", err)
+			}
+		})
+	}
+}
+
+func TestSameBehaviourUnderEveryLimitIsAllOK(t *testing.T) {
+	for _, image := range []string{"base", "rebuilt"} {
+		t.Run(image, func(t *testing.T) {
+			options := compareOptions("base", image)
+			options.ReadOnly, options.CapDrop, options.Memory = true, []string{"ALL"}, memoryLimit
+
+			report, err := runMomus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if report.Count(compare.OK) != len(report.Checks) {
+				t.Errorf("not every check is ok: %+v", report.Checks)
 			}
 		})
 	}

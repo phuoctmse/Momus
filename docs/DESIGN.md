@@ -15,6 +15,21 @@ code cannot show.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 
+## Limits
+
+- `-read-only`, `-cap-drop` and `-memory` have the names that `docker run` uses.
+  They apply to every container of a run, so a limit that the old image cannot
+  stand ends in a `BaselineError`.
+- `docker run -m` alone also allows as much swap as memory. momus allows none:
+  otherwise the same image would be killed on a machine without swap and only
+  be slow on one with swap. A kernel that cannot limit swap ignores this.
+- Docker drops a memory limit with only a warning when the machine cannot apply
+  it. momus reads the limit back and stops when it is gone, because the result
+  would be about a run without a limit.
+- Docker checks the capability names, so momus needs no list that goes stale.
+- With a read-only root, the volumes under test stay writable. Docker still
+  lists changes and reads files, so finding where data went works as before.
+
 ## Creating and cleaning up
 
 - Creating a container or a volume is never cancelled. Docker would finish it
@@ -99,6 +114,11 @@ code cannot show.
 
 - Every image is built `FROM scratch`, so no registry is needed. Later lines in
   a Dockerfile override earlier ones, so most broken images only add a line.
+- Three images break only under a limit. `writes` writes a file outside the
+  volume. `root` is root without owning `/data`, so it needs the capability to
+  ignore file permissions. `hungry` fills 128 MB, twice the limit in the test.
+- Their test has no `-ready` command. `hungry` needs a moment to reach the limit,
+  and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
 - The tests share one Docker and check that nothing is left behind, so they do

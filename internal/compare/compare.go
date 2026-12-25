@@ -68,6 +68,9 @@ type Options struct {
 	Settle       time.Duration
 	StopGrace    time.Duration
 	AllowNetwork bool
+	ReadOnly     bool
+	CapDrop      []string
+	Memory       int64
 }
 
 func Run(

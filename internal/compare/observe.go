@@ -150,7 +150,10 @@ func (r *runner) create(ctx context.Context, name, image string, volumes map[str
 		network = "bridge"
 	}
 
-	spec := engine.Spec{Name: name, Image: image, User: r.options.User, Network: network, Env: r.options.Env}
+	spec := engine.Spec{
+		Name: name, Image: image, User: r.options.User, Network: network, Env: r.options.Env,
+		ReadOnly: r.options.ReadOnly, CapDrop: r.options.CapDrop, Memory: r.options.Memory,
+	}
 	for _, path := range r.options.Volumes {
 		spec.Mounts = append(spec.Mounts, engine.Mount{Type: "volume", Source: volumes[path], Target: path})
 	}
