@@ -12,9 +12,6 @@ var sensitive = regexp.MustCompile(`(?i)pass|secret|token|key|cred|auth|dsn|conn
 
 const masked = "***"
 
-// newMasker hides environment values in everything momus prints. Plain
-// numbers, booleans and values under four characters stay visible unless the
-// variable's name looks sensitive.
 func newMasker(env []string) func(string) string {
 	set := map[string]bool{}
 	for _, kv := range env {
@@ -37,7 +34,6 @@ func newMasker(env []string) func(string) string {
 	for v := range set {
 		vals = append(vals, v)
 	}
-	// Longest first, so a value that contains another is hidden whole.
 	sort.Slice(vals, func(i, j int) bool { return len(vals[i]) > len(vals[j]) })
 	return func(s string) string {
 		for _, v := range vals {

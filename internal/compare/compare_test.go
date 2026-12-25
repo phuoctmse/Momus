@@ -61,7 +61,7 @@ func TestParseListen(t *testing.T) {
 		"0B00007F:1538":                         "",
 		"00000000000000000000000001000000:1538": "",
 		"0000000000000000FFFF00000100007F:1538": "",
-		"00000000:9C40":                         "", // 40000, randomly assigned
+		"00000000:9C40":                         "",
 	} {
 		if got, _ := parseListen("0: " + addr + " 00000000:0000 0A"); got != want {
 			t.Errorf("%s: got %q, want %q", addr, got, want)

@@ -1,5 +1,3 @@
-// Package engine is a small Docker Engine API client built on the standard
-// library. It covers only the calls momus needs.
 package engine
 
 import (
@@ -21,7 +19,6 @@ import (
 	"time"
 )
 
-// Label marks every resource momus creates, so that clean can find them.
 const Label = "io.github.phuoctmse.momus"
 
 type Client struct {
@@ -29,7 +26,6 @@ type Client struct {
 	ver string
 }
 
-// APIError is a non-2xx answer from the daemon.
 type APIError struct {
 	Status  int
 	Message string
@@ -42,7 +38,6 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &e) && e.Status == http.StatusNotFound
 }
 
-// New connects to the local daemon. Only unix sockets are supported.
 func New(ctx context.Context) (*Client, error) {
 	sock := "/var/run/docker.sock"
 	if h := os.Getenv("DOCKER_HOST"); h != "" {
@@ -174,13 +169,11 @@ func (c *Client) Start(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodPost, "/containers/"+id+"/start", nil, nil, nil)
 }
 
-// Stop sends the image's stop signal and kills the container after grace.
 func (c *Client) Stop(ctx context.Context, id string, grace time.Duration) error {
 	q := url.Values{"t": {fmt.Sprint(int(grace.Seconds()))}}
 	return c.call(ctx, http.MethodPost, "/containers/"+id+"/stop", q, nil, nil)
 }
 
-// Remove deletes a container together with its anonymous volumes.
 func (c *Client) Remove(ctx context.Context, id string) error {
 	return c.call(ctx, http.MethodDelete, "/containers/"+id, url.Values{"force": {"1"}, "v": {"1"}}, nil, nil)
 }
@@ -203,7 +196,6 @@ func (c *Client) Inspect(ctx context.Context, id string) (Container, error) {
 	return ct, err
 }
 
-// UIDs returns the user IDs that the container's processes run as.
 func (c *Client) UIDs(ctx context.Context, id string) ([]string, error) {
 	var out struct {
 		Titles    []string
@@ -224,7 +216,7 @@ func (c *Client) UIDs(ctx context.Context, id string) ([]string, error) {
 
 type Change struct {
 	Path string
-	Kind int // 0 modified, 1 added, 2 deleted
+	Kind int
 }
 
 func (c *Client) Changes(ctx context.Context, id string) ([]Change, error) {
@@ -233,7 +225,6 @@ func (c *Client) Changes(ctx context.Context, id string) ([]Change, error) {
 	return out, err
 }
 
-// IsDir reports whether path is a directory inside the container.
 func (c *Client) IsDir(ctx context.Context, id, path string) (bool, error) {
 	res, err := c.do(ctx, http.MethodHead, "/containers/"+id+"/archive", url.Values{"path": {path}}, nil)
 	if err != nil {
@@ -251,14 +242,11 @@ func (c *Client) IsDir(ctx context.Context, id, path string) (bool, error) {
 	return fs.FileMode(st.Mode).IsDir(), nil
 }
 
-// Tally counts what is stored under a path.
 type Tally struct {
 	Files int   `json:"files"`
 	Bytes int64 `json:"bytes"`
 }
 
-// Tally reads path as a tar stream from the daemon, so it needs neither a
-// shell in the image nor root on the host.
 func (c *Client) Tally(ctx context.Context, id, path string) (Tally, error) {
 	var t Tally
 	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/archive", url.Values{"path": {path}}, nil)
@@ -285,7 +273,7 @@ func (c *Client) Tally(ctx context.Context, id, path string) (Tally, error) {
 type ExecResult struct {
 	Code    int
 	Output  string
-	Missing bool // the command itself is not in the image
+	Missing bool
 }
 
 func (c *Client) Exec(ctx context.Context, id string, argv []string) (ExecResult, error) {
@@ -329,7 +317,6 @@ func (c *Client) Logs(ctx context.Context, id string, tail int) (string, error) 
 	return demux(res.Body)
 }
 
-// demux joins Docker's multiplexed stdout/stderr stream, keeping 64 KiB.
 func demux(r io.Reader) (string, error) {
 	var b bytes.Buffer
 	var h [8]byte
@@ -350,7 +337,6 @@ func demux(r io.Reader) (string, error) {
 	}
 }
 
-// Clean removes everything left behind by interrupted runs.
 func (c *Client) Clean(ctx context.Context) (int, error) {
 	q := url.Values{"filters": {`{"label":["` + Label + `"]}`}}
 	var cs []struct{ Id string }

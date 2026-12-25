@@ -1,5 +1,3 @@
-// Command fixture is a tiny data service. The end-to-end tests put it in
-// images built FROM scratch, each broken in one way.
 package main
 
 import (
@@ -16,7 +14,7 @@ import (
 func main() {
 	dir := os.Getenv("DATA")
 	file := filepath.Join(dir, "value")
-	if filepath.Base(os.Args[0]) == "sh" { // stands in for a shell: sh -c "cmd args"
+	if filepath.Base(os.Args[0]) == "sh" {
 		f := strings.Fields(os.Args[2])
 		c := exec.Command(f[0], f[1:]...)
 		c.Stdout, c.Stderr = os.Stdout, os.Stderr

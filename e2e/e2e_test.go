@@ -1,7 +1,5 @@
 //go:build e2e
 
-// Package e2e runs momus against real containers. It needs Docker but no
-// registry: every image is built FROM scratch.
 package e2e
 
 import (
@@ -31,7 +29,6 @@ VOLUME /data
 CMD ["/app","serve"]
 `
 
-// Later instructions override earlier ones, so each fixture only adds a line.
 var images = map[string]string{
 	"base":     base,
 	"moved":    strings.Replace(base, "VOLUME /data\n", "", 1) + "ENV DATA=/other\n",
@@ -106,7 +103,7 @@ func noLeftovers(t *testing.T) {
 func TestFindsEachBreakAndNothingElse(t *testing.T) {
 	for _, tc := range []struct {
 		new    string
-		breaks []string // exactly these
+		breaks []string
 		say    string
 	}{
 		{"base", nil, ""},

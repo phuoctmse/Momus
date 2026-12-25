@@ -13,34 +13,30 @@ import (
 	"github.com/phuoctmse/momus/internal/engine"
 )
 
-// Options describe one comparison. The same options drive both images.
 type Options struct {
 	Old, New     string
 	Env          []string
-	Volumes      []string // paths inside the container
+	Volumes      []string
 	User         string
 	Ready        []string
 	Write, Read  []string
 	Health       []string
-	Timeout      time.Duration // to become ready
-	Settle       time.Duration // wait used when there is no readiness check
+	Timeout      time.Duration
+	Settle       time.Duration
 	StopGrace    time.Duration
 	AllowNetwork bool
 }
 
-// Stray is data written outside the volumes under test.
 type Stray struct {
 	Path string `json:"path"`
 	engine.Tally
 }
 
-// Probe is the result of one user-supplied command.
 type Probe struct {
 	Ran, OK, Missing bool
 	Output           string
 }
 
-// Facts is what one image did.
 type Facts struct {
 	Image      string
 	Started    bool
@@ -57,7 +53,7 @@ type Facts struct {
 	StopTime   time.Duration
 	ExitCode   int
 	Killed     bool
-	Restarted  bool // started again on its own volumes
+	Restarted  bool
 	RestartErr string
 	ReadAgain  Probe
 }
@@ -72,7 +68,7 @@ func (f Facts) volumeFiles() (n int) {
 type runner struct {
 	c   *engine.Client
 	o   Options
-	id  string // unique per run
+	id  string
 	log func(string, ...any)
 }
 
@@ -85,8 +81,6 @@ func (r *runner) create(ctx context.Context, name, image string, vols map[string
 	for _, p := range r.o.Volumes {
 		s.Mounts = append(s.Mounts, engine.Mount{Type: "volume", Source: vols[p], Target: p})
 	}
-	// Creating is never interrupted halfway: Docker would finish it after the
-	// cleanup had already looked for the container.
 	id, err := r.c.Create(context.WithoutCancel(ctx), s)
 	if err != nil {
 		return "", err
@@ -94,8 +88,6 @@ func (r *runner) create(ctx context.Context, name, image string, vols map[string
 	return id, ctx.Err()
 }
 
-// up starts a container and waits until it is ready. The returned string says
-// why it is not; the error is for failures of momus or Docker itself.
 func (r *runner) up(ctx context.Context, id string) (string, error) {
 	if err := r.c.Start(ctx, id); err != nil {
 		if ctx.Err() != nil {
@@ -121,7 +113,7 @@ func (r *runner) up(ctx context.Context, id string) (string, error) {
 				if ctx.Err() != nil {
 					return "", ctx.Err()
 				}
-				last = firstLine(err.Error()) // the container may have just exited
+				last = firstLine(err.Error())
 				break
 			}
 			if res.Missing {
@@ -133,10 +125,8 @@ func (r *runner) up(ctx context.Context, id string) (string, error) {
 			ok = ct.State.Health.Status == "healthy"
 			last = "health status is " + ct.State.Health.Status
 		default:
-			// Nothing to ask, so staying up for the settle time counts.
 			ok = time.Since(start) >= r.o.Settle
 		}
-		// Two passes in a row: some images start a temporary server first.
 		if ok {
 			passes++
 		} else {
@@ -175,13 +165,9 @@ func (r *runner) probe(ctx context.Context, id string, argv []string) (Probe, er
 	return Probe{Ran: true, OK: res.Code == 0, Missing: res.Missing, Output: res.Output}, nil
 }
 
-// observe runs one image twice on its own temporary volumes: once from empty,
-// then again after the container has been deleted.
 func (r *runner) observe(ctx context.Context, side, image string, img engine.Image, vols map[string]string) (Facts, error) {
 	f := Facts{Image: image, Volumes: map[string]engine.Tally{}}
 	f.HasHealth = img.Config.Healthcheck != nil && len(img.Config.Healthcheck.Test) > 0 && img.Config.Healthcheck.Test[0] != "NONE"
-	// Removal goes by name and is set up first, so it also covers a container
-	// that was created just as the run was interrupted.
 	name := "momus-" + r.id + "-" + side
 	defer r.remove(name + "-1")
 	id, err := r.create(ctx, name+"-1", image, vols)
@@ -250,7 +236,6 @@ func (r *runner) observe(ctx context.Context, side, image string, img engine.Ima
 	return f, r.c.Stop(ctx, id2, r.o.StopGrace)
 }
 
-// remove runs even when the run was interrupted.
 func (r *runner) remove(name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -259,7 +244,6 @@ func (r *runner) remove(name string) {
 	}
 }
 
-// scratch lists places where data is expected to be thrown away.
 var scratch = []string{"/tmp", "/var/tmp", "/run", "/var/run", "/dev", "/proc", "/sys", "/var/cache", "/var/log",
 	"/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "/etc/mtab"}
 
@@ -267,7 +251,6 @@ func under(p, dir string) bool {
 	return p == dir || strings.HasPrefix(p, strings.TrimSuffix(dir, "/")+"/")
 }
 
-// placement finds what was written, inside and outside the volumes under test.
 func (r *runner) placement(ctx context.Context, id string, ct engine.Container, f *Facts) error {
 	ours := map[string]bool{}
 	for _, p := range r.o.Volumes {
@@ -288,7 +271,6 @@ func (r *runner) placement(ctx context.Context, id string, ct engine.Container, 
 		}
 		return nil
 	}
-	// Anonymous volumes disappear with the container too.
 	for _, m := range ct.Mounts {
 		if m.Type == "volume" && !ours[m.Destination] {
 			if err := add(m.Destination); err != nil {
@@ -320,7 +302,6 @@ func (r *runner) placement(ctx context.Context, id string, ct engine.Container, 
 	return nil
 }
 
-// group reports a folder once when three or more things were written in it.
 func group(in []Stray) (out []Stray) {
 	n, sum := map[string]int{}, map[string]engine.Tally{}
 	for _, s := range in {
@@ -341,8 +322,6 @@ func group(in []Stray) (out []Stray) {
 	return out
 }
 
-// written reduces a change list to the top of each new tree, plus the files
-// that were modified in place.
 func written(cs []engine.Change) []string {
 	sort.Slice(cs, func(i, j int) bool { return cs[i].Path < cs[j].Path })
 	added, parent := map[string]bool{}, map[string]bool{}
@@ -364,8 +343,6 @@ func written(cs []engine.Change) []string {
 	return out
 }
 
-// listening reads the ports from the host's /proc, so the image needs no
-// tools. It answers false when the daemon runs in another machine or VM.
 func listening(pid int, id string) ([]string, bool) {
 	dir := fmt.Sprintf("/proc/%d", pid)
 	cg, err := os.ReadFile(dir + "/cgroup")
@@ -392,8 +369,6 @@ func listening(pid int, id string) ([]string, bool) {
 	return out, true
 }
 
-// parseListen returns the port of a listening socket that other containers
-// could reach. Loopback sockets and randomly assigned ports are left out.
 func parseListen(line string) (string, bool) {
 	fs := strings.Fields(line)
 	if len(fs) < 4 || fs[3] != "0A" {

@@ -1,4 +1,3 @@
-// Package compare runs two images the same way and judges what differs.
 package compare
 
 import (
@@ -46,13 +45,10 @@ func (r Report) Count(s Status) (n int) {
 	return n
 }
 
-// BaselineError means the old image itself did not work, so there is nothing
-// to compare with.
 type BaselineError struct{ Msg string }
 
 func (e *BaselineError) Error() string { return e.Msg }
 
-// upgrade is what the new image did with the old image's data.
 type upgrade struct {
 	ran   bool
 	fail  string
@@ -64,7 +60,6 @@ func Run(ctx context.Context, c *engine.Client, o Options, logf func(string, ...
 	mask := newMasker(o.Env)
 	log := func(f string, a ...any) { logf("%s", mask(fmt.Sprintf(f, a...))) }
 	rep = Report{Old: o.Old, New: o.New}
-	// Every way out goes through the masker.
 	defer func() {
 		var b *BaselineError
 		if errors.As(err, &b) {
@@ -88,7 +83,6 @@ func Run(ctx context.Context, c *engine.Client, o Options, logf func(string, ...
 		}
 		images[ref] = im
 	}
-	// People mount what the old image documents, so its volumes are the default.
 	if len(o.Volumes) == 0 {
 		for p := range images[o.Old].Config.Volumes {
 			o.Volumes = append(o.Volumes, p)

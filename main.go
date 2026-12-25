@@ -1,5 +1,3 @@
-// Command momus runs two container images the same way and reports what
-// would break if one replaced the other.
 package main
 
 import (

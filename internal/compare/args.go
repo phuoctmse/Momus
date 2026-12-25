@@ -7,8 +7,6 @@ import (
 	"strings"
 )
 
-// Split breaks a command into arguments without using a shell, so probes work
-// on images that have none. Single and double quotes and backslashes work.
 func Split(s string) ([]string, error) {
 	var out []string
 	var b strings.Builder
@@ -49,8 +47,6 @@ func Split(s string) ([]string, error) {
 	return out, nil
 }
 
-// CheckVolume accepts only a path inside the container. Host folders and named
-// volumes are refused: the new image could change or destroy real data.
 func CheckVolume(p string) error {
 	if strings.Contains(p, ":") {
 		return fmt.Errorf("-v %s: give only the path inside the container; momus never mounts host folders or existing volumes, it uses temporary ones", p)
