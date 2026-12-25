@@ -21,3 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Host folders and existing volumes are refused.
 - `scripts/postgres.sh` runs every check on two PostgreSQL images.
 - End-to-end tests with images built `FROM scratch`.
+
+### Fixed
+
+- `old data` no longer blames the new image when the old image cannot use its own
+  data after a restart either. The check is skipped.
