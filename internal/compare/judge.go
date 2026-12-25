@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 )
@@ -200,6 +201,10 @@ func judgePorts(oldFacts, newFacts Facts) Check {
 }
 
 func judgeUser(oldFacts, newFacts Facts) Check {
+	if reason := cmp.Or(oldFacts.UIDError, newFacts.UIDError); reason != "" {
+		return checkf(checkUser, Skip, "Docker could not read the uid: %s", reason)
+	}
+
 	oldUIDs, newUIDs := strings.Join(oldFacts.UIDs, ","), strings.Join(newFacts.UIDs, ",")
 	if len(minus(oldFacts.UIDs, newFacts.UIDs))+len(minus(newFacts.UIDs, oldFacts.UIDs)) > 0 {
 		return checkf(checkUser, Note, "uid %s became %s; files owned by the old uid may not be writable",

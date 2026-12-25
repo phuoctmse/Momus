@@ -21,3 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Host folders and existing volumes are refused.
 - `scripts/postgres.sh` runs every check on two PostgreSQL images.
 - End-to-end tests with images built `FROM scratch`.
+
+### Fixed
+
+- When the Docker host's `ps` cannot print the uid, as with BusyBox, only the
+  `user` check is skipped instead of stopping the run.

@@ -81,7 +81,7 @@ example, the old image itself does not start).
 | old data | the new image cannot start on, or read, the old image's data | `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
 | ports | a port that was reachable is closed or loopback-only | Docker on the same machine |
-| user | never breaks; notes that the uid changed | |
+| user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
 | shutdown | the new image ignores the stop signal and is killed | |
 
 A check that could not run is printed as `-` with the reason. It is never

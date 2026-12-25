@@ -52,6 +52,12 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &answer) && answer.Status == http.StatusNotFound
 }
 
+func IsInternalError(err error) bool {
+	var answer *APIError
+
+	return errors.As(err, &answer) && answer.Status == http.StatusInternalServerError
+}
+
 func New(ctx context.Context) (*Client, error) {
 	socket, err := socketPath()
 	if err != nil {
