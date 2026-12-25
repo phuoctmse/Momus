@@ -201,23 +201,25 @@ func TestFindsMovedDataWithoutAnyCommand(t *testing.T) {
 }
 
 func TestHidesSecretsPrintedByTheImage(t *testing.T) {
-	options := compareOptions("base", "crash")
-	options.Env = []string{"DB_PASSWORD=s3cr3t-value"}
+	for _, value := range []string{"s3cr3t-value", strings.Repeat("s3cr3t-line\n", 9)} {
+		options := compareOptions("base", "crash")
+		options.Env = []string{"DB_PASSWORD=" + value}
 
-	report, err := runMomus(t, options)
-	if err != nil {
-		t.Fatal(err)
-	}
+		report, err := runMomus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if text := fmt.Sprint(report); strings.Contains(text, "s3cr3t") || !strings.Contains(text, "***") {
-		t.Error(text)
-	}
+		if text := fmt.Sprint(report); strings.Contains(text, "s3cr3t") || !strings.Contains(text, "***") {
+			t.Error(text)
+		}
 
-	options.Old, options.New = options.New, options.Old
+		options.Old, options.New = options.New, options.Old
 
-	_, err = runMomus(t, options)
-	if err == nil || strings.Contains(err.Error(), "s3cr3t") {
-		t.Error(err)
+		_, err = runMomus(t, options)
+		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Error(err)
+		}
 	}
 }
 

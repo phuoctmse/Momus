@@ -21,3 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Host folders and existing volumes are refused.
 - `scripts/postgres.sh` runs every check on two PostgreSQL images.
 - End-to-end tests with images built `FROM scratch`.
+
+### Fixed
+
+- Each line of an environment value with several lines is masked, so a cut log no
+  longer shows part of a private key.
