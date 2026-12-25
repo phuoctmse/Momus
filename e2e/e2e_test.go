@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -31,6 +32,11 @@ CMD ["/app","serve"]
 `
 
 const (
+	ownerVariable = "MOMUS_E2E_OWNER"
+	fixtureLabel  = "momus-fixture"
+)
+
+const (
 	app       = "/app"
 	placement = "data placement"
 	recreate  = "recreate"
@@ -56,7 +62,9 @@ func dockerfiles() map[string]string {
 	}
 }
 
-func imageRef(name string) string { return "momus-fixture:" + name }
+func owner() string { return os.Getenv(ownerVariable) }
+
+func imageRef(name string) string { return "momus-fixture:" + owner() + "-" + name }
 
 func TestMain(m *testing.M) {
 	folder, err := os.MkdirTemp("", "momus")
@@ -70,7 +78,15 @@ func TestMain(m *testing.M) {
 		}
 	}()
 
-	buildImages(context.Background(), folder)
+	if err := os.Setenv(ownerVariable, rand.Text()); err != nil {
+		panic(err)
+	}
+
+	ctx := context.Background()
+
+	defer removeImages(ctx)
+
+	buildImages(ctx, folder)
 	m.Run()
 }
 
@@ -84,11 +100,23 @@ func buildImages(ctx context.Context, folder string) {
 		panic(err)
 	}
 
+	from := "FROM scratch\n"
+	labelled := from + "LABEL " + fixtureLabel + "=" + owner() + "\n"
+
 	for name, dockerfile := range dockerfiles() {
 		image := exec.CommandContext(ctx, "docker", "build", "-q", "-t", imageRef(name), "-f", "-", folder)
-		image.Stdin = strings.NewReader(dockerfile)
+		image.Stdin = strings.NewReader(strings.Replace(dockerfile, from, labelled, 1))
 		mustRun(image)
 	}
+}
+
+func removeImages(ctx context.Context) {
+	args := []string{"image", "rm", "--force"}
+	for name := range dockerfiles() {
+		args = append(args, imageRef(name))
+	}
+
+	mustRun(exec.CommandContext(ctx, "docker", args...))
 }
 
 func mustRun(command *exec.Cmd) {
@@ -106,7 +134,7 @@ func compareOptions(oldName, newName string) compare.Options {
 	}
 }
 
-func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
+func connect(t *testing.T) *engine.Client {
 	t.Helper()
 
 	docker, err := engine.New(t.Context())
@@ -114,7 +142,15 @@ func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
 		t.Fatal(err)
 	}
 
-	report, err := compare.Run(t.Context(), docker, options, t.Logf)
+	docker.Owner = owner()
+
+	return docker
+}
+
+func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
+	t.Helper()
+
+	report, err := compare.Run(t.Context(), connect(t), options, t.Logf)
 
 	checkNothingLeft(t)
 
@@ -124,14 +160,31 @@ func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
 func checkNothingLeft(t *testing.T) {
 	t.Helper()
 
-	for _, list := range [][]string{{"ps", "-aq"}, {"volume", "ls", "-q"}} {
-		args := slices.Concat(list, []string{"--filter", "label=" + engine.Label})
+	if left := leftovers(t); len(left) > 0 {
+		t.Errorf("left behind %q", left)
+	}
+}
+
+func leftovers(t *testing.T) []string {
+	t.Helper()
+
+	var names []string
+
+	for _, list := range [][]string{
+		{"ps", "--all", "--format", "container {{.Names}}"},
+		{"volume", "ls", "--format", "volume {{.Name}}"},
+	} {
+		args := slices.Concat(list, []string{"--filter", "label=" + engine.Label + "=" + owner()})
 
 		output, err := exec.CommandContext(t.Context(), "docker", args...).Output()
-		if err != nil || len(output) > 0 {
-			t.Errorf("docker %v: left behind %q (%v)", args, output, err)
+		if err != nil {
+			t.Fatalf("docker %v: %v", args, err)
 		}
+
+		names = slices.AppendSeq(names, strings.Lines(string(output)))
 	}
+
+	return names
 }
 
 func breaksIn(report compare.Report) ([]string, string) {
@@ -183,6 +236,44 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 				t.Errorf("same behaviour, but not every check is ok: %+v", report.Checks)
 			}
 		})
+	}
+}
+
+func TestLeftoverCheckSeesOnlyItsOwnRun(t *testing.T) {
+	own, other := connect(t), connect(t)
+	other.Owner = "other-than-" + owner()
+
+	for _, docker := range []*engine.Client{own, other} {
+		leaveBehind(t, docker, "momus-"+docker.Owner)
+	}
+
+	want := []string{"container momus-" + owner() + "\n", "volume momus-" + owner() + "\n"}
+	if left := leftovers(t); !slices.Equal(left, want) {
+		t.Errorf("leftovers = %q, want %q", left, want)
+	}
+}
+
+func leaveBehind(t *testing.T, docker *engine.Client, name string) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(t.Context())
+		if err := docker.RemoveWithAnonymousVolumes(ctx, name); err != nil {
+			t.Error(err)
+		}
+
+		if err := docker.RemoveVolume(ctx, name); err != nil {
+			t.Error(err)
+		}
+	})
+
+	if err := docker.CreateVolume(t.Context(), name); err != nil {
+		t.Fatal(err)
+	}
+
+	container := engine.Spec{Name: name, Image: imageRef("base"), Network: "none"}
+	if _, err := docker.Create(t.Context(), container); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -248,10 +339,7 @@ func TestInterruptedRunCleansUp(t *testing.T) {
 		lastAfter  = 1500 * time.Millisecond
 	)
 
-	docker, err := engine.New(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	docker := connect(t)
 
 	for after := firstAfter; after < lastAfter; after += firstAfter + after/8 {
 		ctx, cancel := context.WithTimeout(t.Context(), after)
