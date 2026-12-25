@@ -1,5 +1,8 @@
 # Momus
 
+[![CI](https://github.com/phuoctmse/Momus/actions/workflows/ci.yml/badge.svg)](https://github.com/phuoctmse/Momus/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
 **The god who finds fault. Now he reviews your container images.**
 
 Can the new image replace the old one? Momus runs two images the same way, side
@@ -26,9 +29,25 @@ BREAK  data placement  the old image wrote 969 files to /var/lib/postgresql/data
 note   user            uid 999 became 70; files owned by the old uid may not be writable
 ```
 
+## Install
+
+Needs Go 1.27+. From source:
+
+```sh
+git clone https://github.com/phuoctmse/Momus.git
+cd Momus
+go build -o momus .
+```
+
+Or with `go install`. The module path is all lower case:
+
+```sh
+go install github.com/phuoctmse/momus@latest
+```
+
 ## Build and run
 
-Needs Go 1.24+ and Docker on Linux, macOS or WSL. There are no Go dependencies.
+Needs Go 1.27+ and Docker on Linux, macOS or WSL. There are no Go dependencies.
 
 ```sh
 go build -o momus .
@@ -36,7 +55,18 @@ docker pull OLD && docker pull NEW
 ./momus -e NAME=value OLD NEW
 ```
 
+momus needs a unix socket, so it does not run natively on Windows. There, use
+`scripts/dev.ps1`:
+
+```powershell
+scripts/dev.ps1 run <momus arguments>
+scripts/dev.ps1 test
+scripts/dev.ps1 e2e
+```
+
 `scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
+
+`momus -version` prints the version, the commit and the Go version.
 
 Exit code: `0` nothing broke, `1` something broke, `2` could not compare (for
 example, the old image itself does not start).
@@ -100,6 +130,11 @@ It has not yet been run on images pulled from a registry.
 go test ./...                       # fast, no Docker
 go test -tags e2e -count=1 ./e2e    # about a minute, needs Docker, no registry
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [code of conduct](CODE_OF_CONDUCT.md),
+[SECURITY.md](SECURITY.md) and the [changelog](CHANGELOG.md).
 
 ## The name
 

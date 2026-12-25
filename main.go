@@ -1,5 +1,3 @@
-// Command momus runs two container images the same way and reports what
-// would break if one replaced the other.
 package main
 
 import (
@@ -8,11 +6,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
+	"runtime/debug"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/phuoctmse/momus/internal/compare"
 	"github.com/phuoctmse/momus/internal/engine"
@@ -30,132 +29,169 @@ Exit code: 0 nothing broke, 1 something broke, 2 could not compare.
 Flags:
 `
 
-type list []string
+const (
+	exitNothingBroke = iota
+	exitSomethingBroke
+	exitCouldNotCompare
+)
 
-func (l *list) String() string     { return strings.Join(*l, ",") }
-func (l *list) Set(s string) error { *l = append(*l, s); return nil }
+const detailColumn = 23
+
+var version string
+
+type app struct {
+	stdout, stderr io.Writer
+}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	code := run(ctx)
+	code := app{stdout: os.Stdout, stderr: os.Stderr}.run(ctx, os.Args[1:])
+
 	stop()
 	os.Exit(code)
 }
 
-func fail(err error) int {
-	fmt.Fprintln(os.Stderr, "momus:", err)
-	return 2
+func (a app) run(ctx context.Context, args []string) int {
+	var in input
+
+	flags := in.flagSet(a.stderr)
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return exitNothingBroke
+	} else if err != nil {
+		return exitCouldNotCompare
+	}
+
+	switch {
+	case in.showVersion:
+		return a.printVersion()
+	case flags.NArg() == 1 && flags.Arg(0) == "clean":
+		return a.clean(ctx)
+	case flags.NArg() != 2:
+		flags.Usage()
+
+		return exitCouldNotCompare
+	default:
+	}
+
+	options, err := in.options(flags.Arg(0), flags.Arg(1))
+	if err != nil {
+		return a.fail(err)
+	}
+
+	return a.compare(ctx, options, in.asJSON)
 }
 
-func run(ctx context.Context) int {
-	fs := flag.NewFlagSet("momus", flag.ContinueOnError)
-	fs.Usage = func() { fmt.Fprint(os.Stderr, usage); fs.PrintDefaults() }
-	var env, vols list
-	var o compare.Options
-	fs.Var(&env, "e", "environment variable `NAME=VALUE`, or NAME to take it from your shell; repeatable")
-	fs.Var(&vols, "v", "`path` inside the container to keep in a temporary volume; repeatable (default: the old image's VOLUMEs)")
-	fs.StringVar(&o.User, "user", "", "run both images as this `uid[:gid]`")
-	ready := fs.String("ready", "", "`command` that succeeds once the service is ready")
-	write := fs.String("write", "", "`command` that stores some data")
-	read := fs.String("read", "", "`command` that prints that data")
-	health := fs.String("health", "", "health `command` from your Compose file; runs through /bin/sh like CMD-SHELL")
-	fs.DurationVar(&o.Timeout, "timeout", 60*time.Second, "how long an image may take to become ready")
-	fs.DurationVar(&o.Settle, "settle", 3*time.Second, "how long an image must stay up when there is no -ready and no HEALTHCHECK")
-	fs.DurationVar(&o.StopGrace, "stop-timeout", 10*time.Second, "how long an image may take to stop")
-	fs.BoolVar(&o.AllowNetwork, "allow-network", false, "give the containers network access; they can then reach real systems")
-	asJSON := fs.Bool("json", false, "print the report as JSON")
-	if err := fs.Parse(os.Args[1:]); errors.Is(err, flag.ErrHelp) {
-		return 0
-	} else if err != nil {
-		return 2
-	}
-	if fs.NArg() == 1 && fs.Arg(0) == "clean" {
-		c, err := engine.New(ctx)
-		if err != nil {
-			return fail(err)
-		}
-		n, err := c.Clean(ctx)
-		if err != nil {
-			return fail(err)
-		}
-		fmt.Printf("removed %d containers and volumes\n", n)
-		return 0
-	}
-	if fs.NArg() != 2 {
-		fs.Usage()
-		return 2
-	}
-	o.Old, o.New = fs.Arg(0), fs.Arg(1)
-	for _, kv := range env {
-		if !strings.Contains(kv, "=") {
-			v, ok := os.LookupEnv(kv)
-			if !ok {
-				return fail(fmt.Errorf("-e %s: not set in your shell", kv))
-			}
-			kv += "=" + v
-		}
-		o.Env = append(o.Env, kv)
-	}
-	for _, v := range vols {
-		if err := compare.CheckVolume(v); err != nil {
-			return fail(err)
-		}
-		o.Volumes = append(o.Volumes, strings.TrimSuffix(v, "/"))
-	}
-	for _, p := range []struct {
-		name, in string
-		out      *[]string
-	}{{"ready", *ready, &o.Ready}, {"write", *write, &o.Write}, {"read", *read, &o.Read}} {
-		argv, err := compare.Split(p.in)
-		if err != nil {
-			return fail(fmt.Errorf("-%s: %w", p.name, err))
-		}
-		*p.out = argv
-	}
-	if *health != "" {
-		o.Health = []string{"/bin/sh", "-c", *health}
-	}
-	if len(o.Write) > 0 && len(o.Read) == 0 {
-		return fail(errors.New("-write needs -read, to see whether the data is still there"))
+func (a app) fail(err error) int {
+	fmt.Fprintln(a.stderr, "momus:", err)
+
+	return exitCouldNotCompare
+}
+
+func (a app) printVersion() int {
+	build, ok := debug.ReadBuildInfo()
+	if !ok {
+		return a.fail(errors.New("this binary has no build information"))
 	}
 
-	c, err := engine.New(ctx)
-	if err != nil {
-		return fail(err)
+	fmt.Fprintln(a.stdout, versionLine(version, build))
+
+	return exitNothingBroke
+}
+
+func versionLine(override string, build *debug.BuildInfo) string {
+	number, commit := override, "unknown"
+	if number == "" {
+		number = build.Main.Version
 	}
-	rep, err := compare.Run(ctx, c, o, func(f string, a ...any) { fmt.Fprintf(os.Stderr, "  "+f+"\n", a...) })
+
+	if number == "" {
+		number = "(devel)"
+	}
+
+	for _, setting := range build.Settings {
+		if setting.Key == "vcs.revision" {
+			commit = setting.Value
+		}
+	}
+
+	return fmt.Sprintf("momus %s (commit %s, %s)", number, commit, build.GoVersion)
+}
+
+func (a app) clean(ctx context.Context) int {
+	docker, err := engine.New(ctx)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	removed, err := docker.Clean(ctx)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	fmt.Fprintf(a.stdout, "removed %d containers and volumes\n", removed)
+
+	return exitNothingBroke
+}
+
+func (a app) compare(ctx context.Context, options compare.Options, asJSON bool) int {
+	docker, err := engine.New(ctx)
+	if err != nil {
+		return a.fail(err)
+	}
+
+	progress := func(format string, args ...any) { fmt.Fprintf(a.stderr, "  "+format+"\n", args...) }
+
+	report, err := compare.Run(ctx, docker, options, progress)
 	if err != nil {
 		if ctx.Err() != nil {
 			err = errors.New("interrupted; temporary containers and volumes were removed")
 		}
-		return fail(err)
+
+		return a.fail(err)
 	}
-	if *asJSON {
-		e := json.NewEncoder(os.Stdout)
-		e.SetIndent("", "  ")
-		if err := e.Encode(rep); err != nil {
-			return fail(err)
+
+	if asJSON {
+		if err = a.printJSON(report); err != nil {
+			return a.fail(err)
 		}
 	} else {
-		print(rep)
+		a.printText(report)
 	}
-	if rep.Count(compare.Break) > 0 {
-		return 1
+
+	if report.Count(compare.Break) > 0 {
+		return exitSomethingBroke
 	}
-	return 0
+
+	return exitNothingBroke
 }
 
-func print(r compare.Report) {
-	tag := map[compare.Status]string{compare.OK: "ok   ", compare.Break: "BREAK", compare.Note: "note ", compare.Skip: "-    "}
-	fmt.Printf("\n%s -> %s\n\n", r.Old, r.New)
-	for _, c := range r.Checks {
-		fmt.Printf("%s  %-15s %s\n", tag[c.Status], c.Name, strings.ReplaceAll(c.Detail, "\n", "\n"+strings.Repeat(" ", 23)))
+func (a app) printJSON(report compare.Report) error {
+	encoder := json.NewEncoder(a.stdout)
+	encoder.SetIndent("", "  ")
+
+	return encoder.Encode(report)
+}
+
+func (a app) printText(report compare.Report) {
+	tags := map[compare.Status]string{
+		compare.OK: "ok   ", compare.Break: "BREAK", compare.Note: "note ", compare.Skip: "-    ",
 	}
-	ran := len(r.Checks) - r.Count(compare.Skip)
-	if n := r.Count(compare.Break); n > 0 {
-		fmt.Printf("\n%d of %d checks found a break", n, ran)
+
+	fmt.Fprintf(a.stdout, "\n%s -> %s\n\n", report.Old, report.New)
+
+	for _, check := range report.Checks {
+		detail := strings.ReplaceAll(check.Detail, "\n", "\n"+strings.Repeat(" ", detailColumn))
+		fmt.Fprintf(a.stdout, "%s  %-15s %s\n", tags[check.Status], check.Name, detail)
+	}
+
+	skipped := report.Count(compare.Skip)
+	ran := len(report.Checks) - skipped
+
+	if broken := report.Count(compare.Break); broken > 0 {
+		fmt.Fprintf(a.stdout, "\n%d of %d checks found a break", broken, ran)
 	} else {
-		fmt.Printf("\nNo break found in %d checks. This does not prove the swap is safe", ran)
+		fmt.Fprintf(a.stdout, "\nNo break found in %d checks. This does not prove the swap is safe", ran)
 	}
-	fmt.Printf(". Not checked: %d. (%.1fs)\n", r.Count(compare.Skip), r.Seconds)
+
+	fmt.Fprintf(a.stdout, ". Not checked: %d. (%.1fs)\n", skipped, report.Seconds)
 }

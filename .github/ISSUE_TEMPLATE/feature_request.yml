@@ -1,0 +1,26 @@
+name: "Feature request"
+description: "Something momus should do"
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: Search the issues first. Remove secrets from everything you paste.
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem"
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed behaviour"
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: "Alternatives considered"
+    validations:
+      required: false
