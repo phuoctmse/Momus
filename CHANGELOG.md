@@ -25,3 +25,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - A `-v` path given twice is used once instead of stopping the run.
+- When the Docker host's `ps` cannot print the uid, as with BusyBox, only the
+  `user` check is skipped instead of stopping the run.

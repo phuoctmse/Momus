@@ -30,6 +30,7 @@ type Facts struct {
 	Health         Probe
 	HasHealthcheck bool
 	UIDs           []string
+	UIDError       string
 	Ports          []string
 	PortsKnown     bool
 	Volumes        map[string]engine.Tally
@@ -284,6 +285,11 @@ func (r *runner) runProbes(ctx context.Context, id string, facts *Facts) error {
 	}
 
 	facts.UIDs, err = r.docker.UIDs(ctx, id)
+	if engine.IsInternalError(err) {
+		facts.UIDError = firstLine(err.Error())
+
+		return nil
+	}
 
 	return err
 }

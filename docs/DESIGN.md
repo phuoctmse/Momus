@@ -69,6 +69,13 @@ code cannot show.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
 
+## User
+
+- Docker runs the host's `ps` to list the processes. BusyBox `ps` cannot print the
+  uid, and Docker then answers with status 500. Only the `user` check is skipped.
+- Any other error still stops the run. Status 409, for example, means that the
+  container has stopped, and that must not be hidden.
+
 ## Shutdown
 
 - An image counts as killed when it exits with code 137 and took the whole stop
