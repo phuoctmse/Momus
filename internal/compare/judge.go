@@ -199,8 +199,8 @@ func judgeHealth(oldFacts, newFacts Facts) Check {
 }
 
 func judgePorts(oldFacts, newFacts Facts) Check {
-	if !oldFacts.PortsKnown || !newFacts.PortsKnown {
-		return checkf(checkPorts, Skip, "Docker runs in another machine or VM, so its sockets are not visible")
+	if reason := cmp.Or(oldFacts.PortsError, newFacts.PortsError); reason != "" {
+		return checkf(checkPorts, Skip, "%s", reason)
 	}
 
 	closed := minus(oldFacts.Ports, newFacts.Ports)

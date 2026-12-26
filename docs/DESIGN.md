@@ -92,11 +92,23 @@ code cannot show.
 
 ## Ports
 
-- Ports are read from the host's `/proc`, so the image needs no tools.
-- If the container's ID is not in that process's cgroup, Docker runs in another
-  machine or VM. The ports are then unknown, and the check is skipped.
-- Windows has no `/proc`, and Linux containers run in a VM there. So `momus.exe`
-  always skips the check, for the same reason.
+- Open ports are in `/proc/net/tcp`, which shows the network of the process that
+  reads it. The host's `/proc` is out of reach when Docker runs in a VM, and the
+  image may have no program to read a file. So momus starts a second container in
+  the network of the first one, with its own small program.
+- That container uses the image under test, because it is already there. Only the
+  file system is used: the entrypoint, user and health check are replaced. The
+  program is copied in before the start. The first container is not touched.
+- The program runs as nobody, without capabilities, and gets no mounts.
+- It is about 270 bytes of machine code, written in assembly in
+  `internal/engine/sockets/`. A Go program would add over a megabyte for each
+  architecture. The built files are committed because `go install` runs no
+  assembler; CI builds them again and compares.
+- It stops with an error when `/proc/net/tcp` cannot be read. `tcp6` may be
+  missing, when IPv6 is off.
+- No table, an error, another architecture or more sockets than fit in the output
+  limit mean that the ports are unknown. The check is then skipped.
+- The log driver is always `json-file`, because some others cannot be read back.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
 

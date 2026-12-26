@@ -1,12 +1,13 @@
 package compare
 
 import (
-	"fmt"
+	"context"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/phuoctmse/momus/internal/engine"
 )
 
 const (
@@ -19,34 +20,38 @@ const (
 	firstEphemeralPort = 32768
 )
 
-func listeningPorts(pid int, containerID string) ([]string, bool) {
-	cgroup, err := readProcessFile(pid, "cgroup")
-	if err != nil || !strings.Contains(cgroup, containerID) {
-		return nil, false
+func (r *runner) readPorts(ctx context.Context, id string, side subject, facts *Facts) error {
+	name := "momus-" + r.runID + "-" + side.side + "-ports"
+	defer r.removeContainer(ctx, name)
+
+	sockets, err := r.docker.Sockets(ctx, engine.SocketQuery{
+		Name: name, Image: side.image, Architecture: side.architecture, Container: id,
+	})
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 
-	ports := map[string]bool{}
+	if err != nil {
+		facts.PortsError = "momus could not read the open ports: " + said(Probe{Output: err.Error()})
 
-	for _, table := range []string{"tcp", "tcp6"} {
-		sockets, err := readProcessFile(pid, "net/"+table)
-		if err != nil {
-			continue
-		}
-
-		for _, line := range strings.Split(sockets, "\n")[1:] {
-			if port, ok := reachablePort(line); ok {
-				ports[port] = true
-			}
-		}
+		return nil
 	}
 
-	return slices.Sorted(maps.Keys(ports)), true
+	facts.Ports = listeningPorts(sockets)
+
+	return nil
 }
 
-func readProcessFile(pid int, name string) (string, error) {
-	content, err := os.ReadFile(fmt.Sprintf("/proc/%d/%s", pid, name))
+func listeningPorts(sockets string) []string {
+	ports := map[string]bool{}
 
-	return string(content), err
+	for line := range strings.Lines(sockets) {
+		if port, ok := reachablePort(line); ok {
+			ports[port] = true
+		}
+	}
+
+	return slices.Sorted(maps.Keys(ports))
 }
 
 func reachablePort(socketLine string) (string, bool) {

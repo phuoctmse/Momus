@@ -99,8 +99,7 @@ function Invoke-Momus([string[]]$argv) {
         $null = Invoke-Checked go @('-C', $root, 'build', '-o', "$tmp\momus", '.') @{ GOOS = 'linux'; GOARCH = $arch; CGO_ENABLED = '0' }
         [IO.File]::WriteAllBytes("$tmp\empty.tar", (New-Object byte[] 1024))
         $null = Invoke-Checked docker @('import', "$tmp\empty.tar", $image)
-        $create = @('create', '--name', $id, '--network=none', '--pid=host', '--cgroupns=host', '--cap-add=SYS_PTRACE',
-            '-v', '/var/run/docker.sock:/var/run/docker.sock')
+        $create = @('create', '--name', $id, '--network=none', '-v', '/var/run/docker.sock:/var/run/docker.sock')
         foreach ($n in $names) { $create += '-e', $n }
         $null = Invoke-Checked docker ($create + $image + '/momus' + $argv)
         $null = Invoke-Checked docker @('cp', "$tmp\momus", "${id}:/momus")

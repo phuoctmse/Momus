@@ -45,19 +45,12 @@ A test run that was killed leaves its images behind. When no other test run is
 active, remove them with
 `docker image prune --all --filter label=momus-fixture`.
 
-The `ports` check reads the host's `/proc`. It is skipped when Docker runs in
-another machine or VM, as Docker Desktop does, and the end-to-end cases that
-expect every check to run then fail.
-
 | System | Notes |
 | --- | --- |
-| Linux | Run the three commands above with Docker on the same machine. |
-| macOS | Not tried. With Docker in a VM, expect the `ports` failures above. |
-| WSL | Needs Go inside WSL. With Docker Desktop, expect the `ports` failures above. |
-| Windows | Use `scripts/dev.ps1`. The three commands above also run natively, and only there test the named pipe; expect the `ports` failures above. |
-
-The end-to-end tests also pass in a `golang:1.27` Linux container that has the
-Docker CLI, the Docker socket and `--pid=host`, on Docker Desktop.
+| Linux | Run the three commands above. CI does so on amd64 and arm64. |
+| macOS | CI runs the unit tests. The end-to-end tests have not been tried. |
+| WSL | Needs Go inside WSL. |
+| Windows | The three commands above run natively with Docker Desktop, and only there test the named pipe. `scripts/dev.ps1 e2e` uses a separate Docker daemon. |
 
 On Windows:
 
@@ -66,6 +59,18 @@ scripts/dev.ps1 run <momus arguments>
 scripts/dev.ps1 test
 scripts/dev.ps1 e2e
 ```
+
+## Change the program that lists open ports
+
+Edit `internal/engine/sockets/*.s`, then build both programs again:
+
+```sh
+scripts/sockets.sh
+```
+
+It needs GNU binutils for x86-64 and arm64 (`binutils-aarch64-linux-gnu` and
+`binutils-x86-64-linux-gnu` on Debian). CI builds them too and fails if the
+committed programs differ.
 
 ## Run the linter
 

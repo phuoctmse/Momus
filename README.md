@@ -57,9 +57,8 @@ docker pull OLD && docker pull NEW
 ```
 
 On Windows, build `momus.exe` with `go build -o momus.exe .`. It reaches Docker
-through its named pipe, and the `ports` check is skipped. This was tried with
-Docker Desktop. `scripts/dev.ps1` runs momus in a Linux container instead, where
-the `ports` check works too:
+through its named pipe. This was tried with Docker Desktop. `scripts/dev.ps1` runs
+momus in a Linux container instead:
 
 ```powershell
 scripts/dev.ps1 run <momus arguments>
@@ -86,7 +85,7 @@ example, the old image itself does not start).
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, or read, the old image's data | `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
-| ports | a port that was reachable is closed or loopback-only | Docker on the same machine |
+| ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image |
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
 | shutdown | the new image ignores the stop signal and is killed | |
 
@@ -129,8 +128,7 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 - One container at a time: no Compose files, no dependencies between services.
 - `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
-- `ports` is skipped when Docker runs in a VM, as Docker Desktop does, and always
-  in `momus.exe`.
+- `ports` is skipped for images that are neither amd64 nor arm64.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.

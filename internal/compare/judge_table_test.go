@@ -48,17 +48,16 @@ func wrote(files int) engine.Tally {
 
 func healthyFacts() Facts {
 	return Facts{
-		Started:    true,
-		Write:      answered(""),
-		Read:       answered("42"),
-		Health:     answered(""),
-		UIDs:       []string{"999"},
-		Ports:      []string{"80"},
-		PortsKnown: true,
-		Volumes:    map[string]engine.Tally{"/data": wrote(3)},
-		StopTime:   500 * time.Millisecond,
-		Restarted:  true,
-		ReadAgain:  answered("42"),
+		Started:   true,
+		Write:     answered(""),
+		Read:      answered("42"),
+		Health:    answered(""),
+		UIDs:      []string{"999"},
+		Ports:     []string{"80"},
+		Volumes:   map[string]engine.Tally{"/data": wrote(3)},
+		StopTime:  500 * time.Millisecond,
+		Restarted: true,
+		ReadAgain: answered("42"),
 	}
 }
 
@@ -402,11 +401,11 @@ func TestJudgePorts(t *testing.T) {
 
 	expectCases(t, checkPorts, []judgeCase{
 		{"the old ports are unknown", func(seen *situation) {
-			seen.oldFacts.Ports, seen.oldFacts.PortsKnown = nil, false
-		}, Skip, "its sockets are not visible"},
+			seen.oldFacts.Ports, seen.oldFacts.PortsError = nil, "no program for riscv64"
+		}, Skip, "no program for riscv64"},
 		{"the new ports are unknown", func(seen *situation) {
-			seen.newFacts.Ports, seen.newFacts.PortsKnown = nil, false
-		}, Skip, "its sockets are not visible"},
+			seen.newFacts.Ports, seen.newFacts.PortsError = nil, "exit code 1"
+		}, Skip, "exit code 1"},
 		{"ports closed", func(seen *situation) {
 			seen.oldFacts.Ports = []string{"80", "443", "8080"}
 		}, Break, "the new image no longer listens on 443, 8080"},

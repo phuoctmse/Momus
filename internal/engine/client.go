@@ -21,6 +21,7 @@ const Label = "io.github.phuoctmse.momus"
 
 const (
 	defaultOwner     = "1"
+	labelsField      = "Labels"
 	baseURL          = "http://docker" //nolint:revive
 	errorBodyLimit   = 64 << 10
 	outputLimit      = 64 << 10
@@ -104,8 +105,9 @@ type ImageConfig struct {
 }
 
 type Image struct {
-	ID     string      `json:"Id"`
-	Config ImageConfig `json:"Config"`
+	ID           string      `json:"Id"`
+	Architecture string      `json:"Architecture"`
+	Config       ImageConfig `json:"Config"`
 }
 
 func (c *Client) Image(ctx context.Context, ref string) (Image, error) {
@@ -118,7 +120,7 @@ func (c *Client) Image(ctx context.Context, ref string) (Image, error) {
 
 func (c *Client) CreateVolume(ctx context.Context, name string) error {
 	return c.call(ctx, http.MethodPost, "/volumes/create", nil,
-		map[string]any{"Name": name, "Labels": c.labels()}, nil)
+		map[string]any{"Name": name, labelsField: c.labels()}, nil)
 }
 
 func (c *Client) RemoveVolume(ctx context.Context, name string) error {
@@ -149,7 +151,7 @@ func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
 
 	body := map[string]any{
 		"Image": spec.Image, "Env": spec.Env, "User": spec.User,
-		"Labels": c.labels(),
+		labelsField: c.labels(),
 		"HostConfig": map[string]any{
 			"NetworkMode": spec.Network, "Mounts": spec.Mounts,
 			"ReadonlyRootfs": spec.ReadOnly, "CapDrop": spec.CapDrop,
@@ -190,7 +192,6 @@ type ContainerState struct {
 	Running  bool    `json:"Running"`
 	ExitCode int     `json:"ExitCode"`
 	Error    string  `json:"Error"`
-	PID      int     `json:"Pid"`
 	Health   *Health `json:"Health"`
 }
 
@@ -357,17 +358,7 @@ func saysCommandMissing(message string) bool {
 }
 
 func (c *Client) Logs(ctx context.Context, id string, tail int) (string, error) {
-	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {strconv.Itoa(tail)}}
-
-	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/logs", query, nil)
-	if err != nil {
-		return "", err
-	}
-	defer res.Body.Close()
-
-	printed, err := readStreams(res.Body)
-
-	return printed.all, err
+	return c.printed(ctx, id, strconv.Itoa(tail))
 }
 
 type streams struct{ all, stdout, stderr string }
@@ -454,6 +445,20 @@ func (c *Client) Clean(ctx context.Context) (int, error) {
 	return removed, nil
 }
 
+func (c *Client) printed(ctx context.Context, id, tail string) (string, error) {
+	query := url.Values{"stdout": {"1"}, "stderr": {"1"}, "tail": {tail}}
+
+	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/logs", query, nil)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+
+	printed, err := readStreams(res.Body)
+
+	return printed.all, err
+}
+
 func (c *Client) labels() map[string]string { return map[string]string{Label: c.Owner} }
 
 func (c *Client) checkMemoryLimit(ctx context.Context, id string, limit int64) error {
@@ -485,30 +490,39 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	return json.NewDecoder(res.Body).Decode(out)
 }
 
+type content struct {
+	kind string
+	data io.Reader
+}
+
 func (c *Client) do(ctx context.Context, method, path string, query url.Values, body any) (*http.Response, error) {
-	var payload io.Reader
-
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return nil, err
-		}
-
-		payload = bytes.NewReader(encoded)
+	if body == nil {
+		return c.send(ctx, method, path, query, content{})
 	}
 
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+
+	return c.send(ctx, method, path, query, content{"application/json", bytes.NewReader(encoded)})
+}
+
+func (c *Client) send(
+	ctx context.Context, method, path string, query url.Values, payload content,
+) (*http.Response, error) {
 	target := baseURL + "/v" + c.apiVersion + path
 	if len(query) > 0 {
 		target += "?" + query.Encode()
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, target, payload)
+	req, err := http.NewRequestWithContext(ctx, method, target, payload.data)
 	if err != nil {
 		return nil, err
 	}
 
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	if payload.kind != "" {
+		req.Header.Set("Content-Type", payload.kind)
 	}
 
 	res, err := c.http.Do(req)

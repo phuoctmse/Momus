@@ -44,7 +44,7 @@ type Facts struct {
 	UIDs           []string
 	UIDError       string
 	Ports          []string
-	PortsKnown     bool
+	PortsError     string
 	Volumes        map[string]engine.Tally
 	Strays         []Stray
 	StopTime       time.Duration
@@ -117,7 +117,11 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 		return nil
 	}
 
-	running, err := r.inspectAfter(ctx, id, r.runProbes(ctx, id, facts))
+	if err = r.runProbes(ctx, id, facts); err == nil {
+		err = r.readPorts(ctx, id, side, facts)
+	}
+
+	running, err := r.inspectAfter(ctx, id, err)
 	if err != nil {
 		return err
 	}
@@ -127,8 +131,6 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 
 		return nil
 	}
-
-	facts.Ports, facts.PortsKnown = listeningPorts(running.State.PID, id)
 
 	r.logf("%s: stopping, then checking where data went", side.side)
 
