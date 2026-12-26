@@ -10,6 +10,8 @@ code cannot show.
   then again on the same volumes after its container is deleted. The second run
   shows whether the data survives.
 - After that, the new image starts once on the volumes that the old image wrote.
+- `old data` is skipped when the old image cannot restart on its own data, or does
+  not read the same from it. The new image is then not to blame.
 - People mount what the old image documents, so its `VOLUME`s are the default
   for `-v`.
 - If the old image itself does not work, there is nothing to compare with. momus

@@ -29,3 +29,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   `user` check is skipped instead of stopping the run.
 - Each line of an environment value with several lines is masked, so a cut log no
   longer shows part of a private key.
+- `old data` no longer blames the new image when the old image cannot use its own
+  data after a restart either. The check is skipped.
