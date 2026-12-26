@@ -492,7 +492,8 @@ func TestJudgeOldDataWithOtherLines(t *testing.T) {
 		}, Break, "prints all data written by the old image, but also more than the old one did: b"},
 		{"only the new image prints something", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered(""), answered("")
-		}, Break, "on data written by the old image, the -read command prints a on the new image, but nothing on the old one"},
+		}, Break, "on data written by the old image, " +
+			"the -read command prints a on the new image, but nothing on the old one"},
 		{"only the new image prints something, a warning", func(seen *situation) {
 			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered(""), answered("")
 			seen.result.read = onlyWarned("no such key\nHINT")
