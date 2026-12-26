@@ -90,6 +90,9 @@ code cannot show.
   unreadable.
 - The password inside a URL is hidden on its own too, both as written and
   decoded.
+- Each line of a value with several lines, such as a private key, is hidden on its
+  own too. Logs and output are cut to a few lines before they reach the masker,
+  so the whole value may not be there. Lines under four characters stay visible.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole.
 

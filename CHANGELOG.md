@@ -27,3 +27,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A `-v` path given twice is used once instead of stopping the run.
 - When the Docker host's `ps` cannot print the uid, as with BusyBox, only the
   `user` check is skipped instead of stopping the run.
+- Each line of an environment value with several lines is masked, so a cut log no
+  longer shows part of a private key.
