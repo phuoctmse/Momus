@@ -48,9 +48,9 @@ A new check needs one image that breaks it, and `base` and `rebuilt` must stay a
 
 ## On Windows
 
-`momus.exe` reaches Docker through its named pipe and skips `ports`. It has not
-been tried with a real Docker. `go test ./...` runs natively and tests the pipe.
-For every check, use `scripts/dev.ps1` with Go and Docker Desktop (Linux
+`momus.exe` reaches Docker through its named pipe and skips `ports`.
+`go test ./...` runs natively and tests the pipe. The e2e tests run natively too,
+but those that expect `ports` to run fail. For every check, use `scripts/dev.ps1` with Go and Docker Desktop (Linux
 containers):
 
 - `scripts/dev.ps1 test`: vet and unit tests, no Docker

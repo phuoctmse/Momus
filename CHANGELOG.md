@@ -19,8 +19,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `momus -version` prints the version, the commit and the Go version.
 - `momus clean` removes containers and volumes left by interrupted runs.
 - `momus.exe` reaches Docker on Windows through its named pipe, by default
-  `npipe:////./pipe/docker_engine`. It skips the `ports` check. Not yet tried
-  with a real Docker.
+  `npipe:////./pipe/docker_engine`. It skips the `ports` check.
 - Exit codes: 0 nothing broke, 1 something broke, 2 could not compare.
 - Containers have no network by default.
 - Environment values are masked in what momus prints.

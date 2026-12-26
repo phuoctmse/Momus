@@ -57,9 +57,9 @@ docker pull OLD && docker pull NEW
 ```
 
 On Windows, build `momus.exe` with `go build -o momus.exe .`. It reaches Docker
-through its named pipe, and the `ports` check is skipped. This is new and has
-not yet been tried with a real Docker. `scripts/dev.ps1` runs momus in a Linux
-container instead, where the `ports` check works too:
+through its named pipe, and the `ports` check is skipped. This was tried with
+Docker Desktop. `scripts/dev.ps1` runs momus in a Linux container instead, where
+the `ports` check works too:
 
 ```powershell
 scripts/dev.ps1 run <momus arguments>
