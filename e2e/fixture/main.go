@@ -17,9 +17,10 @@ import (
 )
 
 const (
-	ownerOnly    = 0o600
-	hungryMemory = 128 << 20
-	pollInterval = 10 * time.Millisecond
+	ownerOnly     = 0o600
+	readableByAll = 0o644
+	hungryMemory  = 128 << 20
+	pollInterval  = 10 * time.Millisecond
 )
 
 func main() {
@@ -39,7 +40,7 @@ func run(ctx context.Context, name string, args []string) error {
 
 	switch args[0] {
 	case "put":
-		return os.WriteFile(stored, []byte(args[1]), ownerOnly)
+		return store(stored, []byte(args[1]))
 	case "get":
 		value, err := os.ReadFile(stored)
 		if err != nil {
@@ -62,6 +63,16 @@ func run(ctx context.Context, name string, args []string) error {
 	default:
 		return fmt.Errorf("unknown command %s", args[0])
 	}
+}
+
+func isShared() bool { return os.Getenv("SHARED") != "" }
+
+func store(file string, content []byte) error {
+	if isShared() {
+		return os.WriteFile(file, content, readableByAll)
+	}
+
+	return os.WriteFile(file, content, ownerOnly)
 }
 
 func runAsShell(ctx context.Context, line string) error {
@@ -119,7 +130,7 @@ func serve(ctx context.Context, folder string) error {
 		return err
 	}
 
-	if err := os.WriteFile(filepath.Join(folder, "started"), nil, ownerOnly); err != nil {
+	if err := store(filepath.Join(folder, "started"), nil); err != nil && !isShared() {
 		return err
 	}
 
@@ -138,6 +149,12 @@ func serve(ctx context.Context, folder string) error {
 	for range stop {
 		if os.Getenv("STUBBORN") == "" {
 			break
+		}
+	}
+
+	if isShared() {
+		if err := store(filepath.Join(folder, "stopped"), nil); err != nil {
+			fmt.Fprintln(os.Stderr, err)
 		}
 	}
 

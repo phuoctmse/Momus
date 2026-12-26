@@ -97,7 +97,7 @@ example, the old image itself does not start).
 | start | the new image exits, also while it is being checked, or never becomes ready | |
 | data placement | the old image writes to the volume, the new one does not | a volume |
 | recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
-| old data | the new image cannot start on, or read, the old image's data | `-read` to be sure |
+| old data | the new image cannot start on, read or write to the old image's data | `-write` and `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
 | ports | a port that was reachable is closed or loopback-only | an amd64 or arm64 image |
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
@@ -115,6 +115,9 @@ nothing expands variables in it.
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 The `-ready` command must be in both images; otherwise momus stops with exit
 code 2.
+
+The new image runs `-write` up to three times: once from empty, once after its
+container is recreated, and once on the old image's data.
 
 Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
 has none. If neither has any, `-write` and `-read` need `-v`.
@@ -153,9 +156,10 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty small images built `FROM scratch`: ten broken in one way each,
+- Twenty-four small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
-  one without a `VOLUME`, three that behave alike and must raise nothing (`e2e/`).
+  one without a `VOLUME`, two with data that all may read,
+  three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on

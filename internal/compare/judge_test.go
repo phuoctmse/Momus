@@ -25,7 +25,8 @@ func TestJudgeOldData(t *testing.T) {
 		{"nothing was read", Facts{Restarted: true}, upgrade{ran: true}, Skip},
 		{"there was no data", keeps, upgrade{}, Skip},
 	} {
-		if got := judgeOldData(test.oldFacts, test.result); got.Status != test.want || got.Detail == "" {
+		got := judgeOldData(test.oldFacts, Facts{}, test.result, Options{})
+		if got.Status != test.want || got.Detail == "" {
 			t.Errorf("%s: got %+v, want %s", test.name, got, test.want)
 		}
 	}

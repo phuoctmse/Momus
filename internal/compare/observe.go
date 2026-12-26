@@ -34,9 +34,18 @@ func (p Probe) showsNothing(first Probe) bool {
 	return p.Output == "" || (p.Stdout == "" && first.Stdout != "")
 }
 
+type Ending struct {
+	StopTime time.Duration
+	ExitCode int
+	Killed   bool
+}
+
 type Facts struct {
+	Ending
+
 	Started        bool
 	StartError     string
+	ReadyAt        time.Time
 	Write          Probe
 	Read           Probe
 	Health         Probe
@@ -46,13 +55,12 @@ type Facts struct {
 	Ports          []string
 	PortsError     string
 	Volumes        map[string]Tally
+	Files          map[string]engine.File
 	Strays         []Stray
-	StopTime       time.Duration
-	ExitCode       int
-	Killed         bool
 	Restarted      bool
 	RestartError   string
 	ReadAgain      Probe
+	WriteAgain     Probe
 }
 
 func (f Facts) volumeFiles() int {
@@ -108,9 +116,12 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 
 	r.logf("%s: starting %s", side.side, side.image)
 
-	if facts.StartError, err = r.startUntilReady(ctx, id); err != nil {
+	start, err := r.startUntilReady(ctx, id)
+	if err != nil {
 		return err
 	}
+
+	facts.StartError = start.failure
 
 	facts.Started = facts.StartError == ""
 	if !facts.Started {
@@ -132,9 +143,11 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 		return nil
 	}
 
+	facts.ReadyAt = running.State.StartedAt.Add(start.took)
+
 	r.logf("%s: stopping, then checking where data went", side.side)
 
-	if err = r.stop(ctx, id, facts); err != nil {
+	if facts.Ending, err = r.stop(ctx, id); err != nil {
 		return err
 	}
 
@@ -147,9 +160,12 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 		return err
 	}
 
-	if facts.RestartError, err = r.startUntilReady(ctx, id); err != nil {
+	start, err := r.startUntilReady(ctx, id)
+	if err != nil {
 		return err
 	}
+
+	facts.RestartError = start.failure
 
 	facts.Restarted = facts.RestartError == ""
 	if !facts.Restarted {
@@ -157,6 +173,9 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 	}
 
 	facts.ReadAgain, err = r.probe(ctx, id, r.options.Read)
+	if err == nil && side.side == newSide {
+		facts.WriteAgain, err = r.probe(ctx, id, r.options.Write)
+	}
 
 	running, err := r.inspectAfter(ctx, id, err)
 	if err != nil {
@@ -207,16 +226,24 @@ func (r *runner) create(ctx context.Context, name, image string, volumes map[str
 	return id, ctx.Err()
 }
 
-func (r *runner) startUntilReady(ctx context.Context, id string) (string, error) {
+type startup struct {
+	failure string
+	took    time.Duration
+}
+
+func (r *runner) startUntilReady(ctx context.Context, id string) (startup, error) {
 	if err := r.docker.Start(ctx, id); err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return startup{}, ctx.Err()
 		}
 
-		return "Docker could not start it: " + firstLine(err.Error()), nil
+		return startup{failure: "Docker could not start it: " + firstLine(err.Error())}, nil
 	}
 
-	return r.waitUntilReady(ctx, id)
+	started := time.Now()
+	failure, err := r.waitUntilReady(ctx, id)
+
+	return startup{failure, time.Since(started)}, err
 }
 
 func (r *runner) waitUntilReady(ctx context.Context, id string) (string, error) {
@@ -354,24 +381,24 @@ func (r *runner) probe(ctx context.Context, id string, argv []string) (Probe, er
 	}, nil
 }
 
-func (r *runner) stop(ctx context.Context, id string, facts *Facts) error {
+func (r *runner) stop(ctx context.Context, id string) (Ending, error) {
 	begin := time.Now()
 
 	if err := r.docker.Stop(ctx, id, r.options.StopGrace); err != nil {
-		return err
+		return Ending{}, err
 	}
 
-	facts.StopTime = time.Since(begin)
+	ending := Ending{StopTime: time.Since(begin)}
 
 	stopped, err := r.docker.Inspect(ctx, id)
 	if err != nil {
-		return err
+		return ending, err
 	}
 
-	facts.ExitCode = stopped.State.ExitCode
-	facts.Killed = facts.ExitCode == exitKilled && facts.StopTime >= r.options.StopGrace-stopTimeTolerance
+	ending.ExitCode = stopped.State.ExitCode
+	ending.Killed = ending.ExitCode == exitKilled && ending.StopTime >= r.options.StopGrace-stopTimeTolerance
 
-	return nil
+	return ending, nil
 }
 
 func (r *runner) removeContainer(ctx context.Context, name string) {

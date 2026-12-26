@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `-write` runs two more times on the new image: on its own data after the
+  container is recreated, and on the old data.
 - `-write` and `-read` are refused with exit code 2 when there is no volume to keep
   the data in. They were ignored before.
 
@@ -20,6 +22,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   Data that the new image put in an anonymous volume below the volume under test
   was only a note, not a break. Data in a volume under test below an anonymous
   one was noted as written outside.
+- `old data` is a break when the new image can read the data of the old one but not
+  write to it, for example after a change from root to another user. It was ok
+  before. An image that is killed only when it stops on the old data gets a note.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
 

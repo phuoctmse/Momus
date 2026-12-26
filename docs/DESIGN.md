@@ -130,6 +130,30 @@ code cannot show.
 - Any other error still stops the run. Status 409, for example, means that the
   container has stopped, and that must not be hidden.
 
+## Writing to old data
+
+- An image can start on old data and read it, but not write to it. This happens
+  when it runs as another user. It then loses what is new, often without a
+  message, so `old data` looks for it in two ways.
+- The first way needs no command. momus lists what the new image wrote on its own
+  volume after it was ready, and looks at the same places on the old data. It is a
+  break when a place belongs to another uid and only its owner may write.
+- That list is made after the new image ran on the old data, so an image that
+  changes the owner when it starts is not blamed.
+- A file that cannot be written may still be replaced by a new one. So when the
+  image changed the folder too, the folder decides.
+- momus stays silent when it cannot be sure: a process runs as root, the group or
+  others may write, or the uid is not known. It does not see access lists.
+- Docker's clock and the clock of momus can differ. The time when an image was
+  ready is therefore Docker's start time plus the time momus waited.
+- The second way is to run `-write` again, on the old data and on the new image's
+  own data. Only a failure on the old data alone is a break: a command like
+  `create table` fails on both. The old image does not run it again, because that
+  would change the data before the new image reads it.
+- Some images answer before they save, so the second way alone is not enough.
+- An image that is killed only when it stops on the old data gets a note. It may
+  fail to save, or still be busy with converting the data.
+
 ## Data that -read prints
 
 - The new image is compared with itself and with the old one. An image that never
@@ -199,6 +223,10 @@ code cannot show.
   and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
+- `reader` and `opened` run as another user than the image that wrote the data.
+  `SHARED` makes the files readable by all, writes one more file at the stop, and
+  goes on when a write fails. In `opened` everyone may write to the folder, so
+  only the `-write` command shows the problem.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,
