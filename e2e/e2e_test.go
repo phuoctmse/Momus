@@ -76,6 +76,8 @@ func dockerfiles() map[string]string {
 		"hungry":   base + "ENV HUNGRY=1\n",
 		"fragile":  base + "ENV FRAGILE=1\n",
 		"warns":    base + "ENV WARN=1\n",
+		"reversed": base + "ENV REVERSE=1\n",
+		"drops":    base + "ENV DROP=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
@@ -310,6 +312,33 @@ func TestWarningWhileReadingIsOnlyANote(t *testing.T) {
 	if breaks, _ := breaksIn(report); len(breaks) > 0 || report.Count(compare.Note) != 1 {
 		t.Errorf("want one note and no break: %+v", report.Checks)
 	}
+}
+
+func TestAnotherOrderOfLinesIsOnlyANote(t *testing.T) {
+	options := compareOptions("base", "reversed")
+	options.Write = []string{app, "put", "first\nsecond\nthird"}
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if breaks, _ := breaksIn(report); len(breaks) > 0 || report.Count(compare.Note) != 2 {
+		t.Errorf("want two notes and no break: %+v", report.Checks)
+	}
+
+	for _, check := range report.Checks {
+		if check.Status == compare.Note && !strings.Contains(check.Detail, "in another order") {
+			t.Errorf("the note does not say that the order changed: %+v", check)
+		}
+	}
+}
+
+func TestFindsAMissingLine(t *testing.T) {
+	options := compareOptions("base", "drops")
+	options.Write = []string{app, "put", "first\nsecond\nthird"}
+
+	checkBreaks(t, options, []string{oldData}, "missing: third")
 }
 
 func TestLeftoverCheckSeesOnlyItsOwnRun(t *testing.T) {

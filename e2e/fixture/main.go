@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -43,18 +44,7 @@ func run(ctx context.Context, name string, args []string) error {
 	case "put":
 		return store(stored, []byte(args[1]))
 	case "get":
-		value, err := os.ReadFile(stored)
-		if err != nil {
-			return err
-		}
-
-		if os.Getenv("WARN") != "" {
-			fmt.Fprintln(os.Stderr, "this value is old")
-		}
-
-		fmt.Fprintln(os.Stdout, string(value))
-
-		return nil
+		return show(stored)
 	case "ok":
 		return nil
 	case "offline":
@@ -74,6 +64,30 @@ func store(file string, content []byte) error {
 	}
 
 	return os.WriteFile(file, content, ownerOnly)
+}
+
+func show(file string) error {
+	value, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+
+	if os.Getenv("WARN") != "" {
+		fmt.Fprintln(os.Stderr, "this value is old")
+	}
+
+	lines := strings.Split(string(value), "\n")
+	if os.Getenv("REVERSE") != "" {
+		slices.Reverse(lines)
+	}
+
+	if os.Getenv("DROP") != "" {
+		lines = lines[:len(lines)-1]
+	}
+
+	fmt.Fprintln(os.Stdout, strings.Join(lines, "\n"))
+
+	return nil
 }
 
 func runAsShell(ctx context.Context, line string) error {

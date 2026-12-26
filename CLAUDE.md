@@ -26,6 +26,7 @@ Compares how two container images behave. Read README.md first.
   after a change to a `.s` file run `scripts/sockets.sh`
 - `internal/compare/compare.go`: runs both images, volumes, the upgrade run
 - `internal/compare/observe.go`: runs one image, collects facts
+- `internal/compare/lines.go`: compares what `-read` printed, line by line
 - `internal/compare/written.go`, `ports.go`: where data went, open ports
 - `internal/compare/writable.go`: can the new image write to the old data
 - `internal/compare/judge.go`: turns facts into checks (`judge`)

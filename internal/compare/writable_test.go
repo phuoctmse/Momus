@@ -100,6 +100,11 @@ func TestJudgeStoppingOnOldData(t *testing.T) {
 
 	expectCases(t, checkOldData, []judgeCase{
 		{"killed only on the old data", killed, Note, "killed after 10s; on its own data it stops in 0.5s"},
+		{"killed only on the old data, after a new warning", func(seen *situation) {
+			killed(seen)
+			seen.result.read = answeredWithWarning("42", "collation changed\nHINT")
+		}, Note, "reads data written by the old one, but also prints: collation changed; " +
+			"it did not stop on that data and was killed after 10s; on its own data it stops in 0.5s"},
 		{"killed on both", func(seen *situation) {
 			killed(seen)
 			seen.newFacts.Killed = true

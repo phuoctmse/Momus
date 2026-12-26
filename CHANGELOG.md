@@ -30,6 +30,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   before. An image that is killed only when it stops on the old data gets a note.
 - When the old image wrote nothing to the volumes, `data placement` says where it
   wrote instead.
+- The same lines of `-read` in another order are a note, not a break. `old data`
+  said that the new image does not see the data, and `recreate` said that data was
+  lost when the new image changed the order after a restart. An old image that
+  changes its own order no longer makes both checks a skip.
+- Lines of `-read` that differ only in the white space at their ends, such as the
+  indent, are a note too, not a break.
+- When the new image does not read the old data, `old data` names a line that is
+  missing, or one that is too many. It showed only the first line of the new answer.
 
 ## [0.1.0] - 2026-12-26
 

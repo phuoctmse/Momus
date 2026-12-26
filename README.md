@@ -103,6 +103,9 @@ example, the old image itself does not start).
 | user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
 | shutdown | the new image ignores the stop signal and is killed | |
 
+When the new image prints the lines of `-read` in another order, that is a note, not
+a break.
+
 A check that could not run is printed as `-` with the reason. It is never
 counted as passed.
 
@@ -156,9 +159,10 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty-three small images built `FROM scratch`: eleven broken in one way each,
+- Twenty-five small images built `FROM scratch`: twelve broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
-  one without a `VOLUME`, two with data that all may read,
+  one that only changes the order of lines, one without a `VOLUME`, two with data
+  that all may read,
   three that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
