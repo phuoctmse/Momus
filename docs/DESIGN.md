@@ -77,6 +77,12 @@ code cannot show.
   start on the old data, with the exit code and the log. If the container still
   runs, the error is a real one and stops the run.
 
+## Logs
+
+- The report shows the last 25 lines of a container that exits. Some images print
+  the reason first and advice after it, so a few lines would show only the advice.
+  When there are more, the report says that earlier ones are left out.
+
 ## Commands without a shell
 
 - `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
