@@ -59,6 +59,8 @@ func dockerfiles() map[string]string {
 		"port":     base + "ENV LISTEN=0.0.0.0:9090\n",
 		"crash":    base + "ENV CRASH=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
+		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
+		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }
 
@@ -332,6 +334,50 @@ func TestRefusesABrokenBaseline(t *testing.T) {
 	_, err := runMomus(t, compareOptions("crash", "base"))
 	if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
 		t.Errorf("err = %v", err)
+	}
+}
+
+func TestCommandReplacesTheCommandOfBothImagesInEveryRun(t *testing.T) {
+	options := compareOptions("wrongcmd", "wrongcmd")
+
+	_, err := runMomus(t, options)
+	if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
+		t.Fatalf("the image works with its own command, so it proves nothing: %v", err)
+	}
+
+	options.Command = []string{app, "serve"}
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+}
+
+func TestFindsABreakThatOnlyTheCommandCauses(t *testing.T) {
+	options := compareOptions("base", "entry")
+
+	for _, test := range []struct {
+		command, onlyBreaks []string
+		mentionedAs         string
+	}{
+		{nil, nil, ""},
+		{[]string{app, "serve"}, []string{"start", oldData}, "unknown command /app"},
+	} {
+		options.Command = test.command
+
+		report, err := runMomus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		breaks, details := breaksIn(report)
+		if !slices.Equal(breaks, test.onlyBreaks) || !strings.Contains(details, test.mentionedAs) {
+			t.Errorf("command %q: breaks = %q, want %q\n%+v", test.command, breaks, test.onlyBreaks, report.Checks)
+		}
 	}
 }
 

@@ -14,6 +14,12 @@ code cannot show.
   not read the same from it. The new image is then not to blame.
 - People mount what the old image documents, so its `VOLUME`s are the default
   for `-v`.
+- `-command` goes to every container, also the one on the old data. Only then
+  does each run start what a Compose file would start. It replaces `CMD` and not
+  `ENTRYPOINT`, as `command` in Compose does. An image that gained an
+  `ENTRYPOINT` can break under it, and the report should show that.
+- An empty `-command` counts as not given, like the other command flags. Docker
+  cannot clear a `CMD` this way: it uses the image's own when it gets none.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
 
@@ -45,8 +51,8 @@ code cannot show.
 
 ## Commands without a shell
 
-- `-ready`, `-write` and `-read` are split into arguments by momus. Images
-  without a shell can then run them. Quotes and backslashes work.
+- `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
+  Images without a shell can then run them. Quotes and backslashes work.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
