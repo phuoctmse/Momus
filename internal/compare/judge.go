@@ -206,7 +206,7 @@ func judgePorts(oldFacts, newFacts Facts) Check {
 
 func judgeUser(oldFacts, newFacts Facts) Check {
 	if reason := cmp.Or(oldFacts.UIDError, newFacts.UIDError); reason != "" {
-		return checkf(checkUser, Skip, "Docker could not read the uid: %s", reason)
+		return checkf(checkUser, Skip, "%s", reason)
 	}
 
 	oldUIDs, newUIDs := strings.Join(oldFacts.UIDs, ","), strings.Join(newFacts.UIDs, ",")

@@ -290,7 +290,7 @@ func (r *runner) runProbes(ctx context.Context, id string, facts *Facts) error {
 
 	facts.UIDs, err = r.docker.UIDs(ctx, id)
 	if engine.IsInternalError(err) {
-		facts.UIDError = firstLine(err.Error())
+		facts.UIDError = "Docker could not read the uid: " + said(Probe{Output: err.Error()})
 
 		return nil
 	}

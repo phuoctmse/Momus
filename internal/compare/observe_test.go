@@ -28,7 +28,10 @@ func fakeDocker(t *testing.T, topStatus int, message string) string {
 
 			if strings.HasSuffix(request.URL.Path, "/top") {
 				response.WriteHeader(topStatus)
-				fmt.Fprintf(response, `{"message":%q}`, message)
+
+				if message != "" {
+					fmt.Fprintf(response, `{"message":%q}`, message)
+				}
 			}
 		}))
 	if err = server.Listener.Close(); err != nil {
@@ -45,7 +48,14 @@ func fakeDocker(t *testing.T, topStatus int, message string) string {
 func TestUnreadableUIDSkipsUser(t *testing.T) {
 	const reason = "ps: bad -o argument 'uid', supported arguments: user,group,comm,args,pid"
 
-	t.Setenv("DOCKER_HOST", fakeDocker(t, http.StatusInternalServerError, reason))
+	for message, want := range map[string]string{reason: reason, "": "no output"} {
+		expectUserSkipped(t, message, want)
+	}
+}
+
+func expectUserSkipped(t *testing.T, message, reason string) {
+	t.Helper()
+	t.Setenv("DOCKER_HOST", fakeDocker(t, http.StatusInternalServerError, message))
 
 	docker, err := engine.New(t.Context())
 	if err != nil {
