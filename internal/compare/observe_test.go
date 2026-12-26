@@ -48,14 +48,17 @@ func fakeDocker(t *testing.T, topStatus int, message string) string {
 func TestUnreadableUIDSkipsUser(t *testing.T) {
 	const reason = "ps: bad -o argument 'uid', supported arguments: user,group,comm,args,pid"
 
-	for message, want := range map[string]string{reason: reason, "": "no output"} {
-		expectUserSkipped(t, message, want)
-	}
+	t.Setenv("DOCKER_HOST", fakeDocker(t, http.StatusInternalServerError, reason))
+	expectUserSkipped(t, reason)
 }
 
-func expectUserSkipped(t *testing.T, message, reason string) {
+func TestUIDErrorWithoutReasonSkipsUser(t *testing.T) {
+	t.Setenv("DOCKER_HOST", fakeDocker(t, http.StatusInternalServerError, ""))
+	expectUserSkipped(t, "no output")
+}
+
+func expectUserSkipped(t *testing.T, reason string) {
 	t.Helper()
-	t.Setenv("DOCKER_HOST", fakeDocker(t, http.StatusInternalServerError, message))
 
 	docker, err := engine.New(t.Context())
 	if err != nil {
