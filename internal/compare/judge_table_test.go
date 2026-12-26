@@ -153,7 +153,7 @@ func TestJudgeNewImageDoesNotStart(t *testing.T) {
 		checkPlacement, checkRecreate, checkHealth, checkPorts, checkUser, checkShutdown,
 	} {
 		expectCheck(t, checks, name, judgeCase{
-			name: "not checked", want: Skip, detail: "the new image did not start",
+			name: "not checked", want: Skip, detail: "the new image did not stay up",
 		})
 	}
 
@@ -201,7 +201,7 @@ func TestJudgePlacement(t *testing.T) {
 		}, Note, "also writes outside the volumes"},
 		{"the old image wrote to one of two volumes", func(seen *situation) {
 			seen.options.Volumes = []string{"/data", "/more"}
-		}, OK, "both write to /data"},
+		}, OK, "both write to /data; the old image wrote nothing to /more"},
 	})
 }
 
@@ -293,6 +293,16 @@ func TestJudgeKeptData(t *testing.T) {
 		{"the data is gone without a word", func(seen *situation) {
 			seen.newFacts.ReadAgain = answered(" \n")
 		}, Break, "(no output)"},
+		{"the new image never shows the data", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered(""), answered("")
+		}, Break, "the -read command prints nothing on the new image, but 42 on the old one"},
+		{"the new image shows something else", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("0\nrows"), answered("0\nrows")
+		}, Note, "each keeps what it shows, but the -read command prints 42 on the old image and 0 on the new one"},
+		{"neither image shows anything", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered(""), answered("")
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered(""), answered("")
+		}, OK, "data survives in both"},
 		{"there was no write command", func(seen *situation) {
 			seen.oldFacts.Write = Probe{}
 			seen.newFacts.Write = Probe{}
@@ -413,7 +423,11 @@ func TestJudgeShutdown(t *testing.T) {
 		}, Note, "both ignore the stop signal and get killed"},
 		{"only the old image is killed", func(seen *situation) {
 			seen.oldFacts.Killed, seen.oldFacts.ExitCode = true, exitKilled
-		}, Note, "exit code 137 became 0"},
+		}, Note, "the old image ignores the stop signal and gets killed; the new one stops with exit code 0"},
+		{"only the old image is killed, with the same exit code", func(seen *situation) {
+			seen.oldFacts.Killed, seen.oldFacts.ExitCode = true, exitKilled
+			seen.newFacts.ExitCode = exitKilled
+		}, Note, "the new one stops with exit code 137"},
 		{"another exit code", func(seen *situation) {
 			seen.newFacts.ExitCode = 143
 		}, Note, "exit code 0 became 143"},

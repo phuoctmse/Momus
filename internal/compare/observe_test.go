@@ -8,21 +8,33 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/phuoctmse/momus/internal/engine"
 )
 
-func fakeDocker(t *testing.T, topStatus int, message string) string {
+func serveAsDocker(t *testing.T, handler http.Handler) string {
 	t.Helper()
 
-	socket := filepath.Join(t.TempDir(), "d.sock")
+	socket := filepath.Join(t.TempDir(), "s")
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	server := httptest.NewUnstartedServer(http.HandlerFunc(
+	config := &http.Server{Handler: handler, ReadHeaderTimeout: time.Minute}
+	server := &httptest.Server{Listener: listener, Config: config}
+	server.Start()
+	t.Cleanup(server.Close)
+
+	return "unix://" + socket
+}
+
+func fakeDocker(t *testing.T, topStatus int, message string) string {
+	t.Helper()
+
+	return serveAsDocker(t, http.HandlerFunc(
 		func(response http.ResponseWriter, request *http.Request) {
 			response.Header().Set("Api-Version", "1.47")
 
@@ -34,15 +46,6 @@ func fakeDocker(t *testing.T, topStatus int, message string) string {
 				}
 			}
 		}))
-	if err = server.Listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	server.Listener = listener
-	server.Start()
-	t.Cleanup(server.Close)
-
-	return "unix://" + socket
 }
 
 func TestUnreadableUIDSkipsUser(t *testing.T) {

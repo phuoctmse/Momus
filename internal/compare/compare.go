@@ -292,5 +292,10 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 
 	result.read, err = r.probe(ctx, id, r.options.Read)
 
+	running, err := r.inspectAfter(ctx, id, err)
+	if err == nil && !running.State.Running {
+		result.startError = r.exitedAfterReady(ctx, running)
+	}
+
 	return result, err
 }

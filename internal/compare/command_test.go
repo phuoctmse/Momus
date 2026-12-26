@@ -4,10 +4,7 @@ import (
 	"archive/tar"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
-	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -56,18 +53,8 @@ func (f *creationRecorder) ServeHTTP(res http.ResponseWriter, req *http.Request)
 }
 
 func TestCommandReachesEveryContainer(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "s")
-
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", socket)
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	fake := &creationRecorder{}
-	server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: fake, ReadHeaderTimeout: time.Minute}}
-	server.Start()
-	t.Cleanup(server.Close)
-	t.Setenv("DOCKER_HOST", "unix://"+socket)
+	t.Setenv("DOCKER_HOST", serveAsDocker(t, fake))
 
 	docker, err := engine.New(t.Context())
 	if err != nil {

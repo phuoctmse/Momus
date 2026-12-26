@@ -63,6 +63,7 @@ func dockerfiles() map[string]string {
 		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
 		"root":     base + "USER 0\n",
 		"hungry":   base + "ENV HUNGRY=1\n",
+		"fragile":  base + "ENV FRAGILE=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
@@ -223,6 +224,7 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 		{"loopback", []string{"ports"}, "8080"},
 		{"port", []string{"ports"}, "8080"},
 		{"crash", []string{"start", oldData}, "cannot log in"},
+		{"fragile", []string{"start", oldData}, "cannot keep the value"},
 	} {
 		t.Run(test.image, func(t *testing.T) {
 			report, err := runMomus(t, compareOptions("base", test.image))

@@ -105,13 +105,15 @@ func (r *runner) runFromEmpty(ctx context.Context, name string, side subject, fa
 		return nil
 	}
 
-	if err = r.runProbes(ctx, id, facts); err != nil {
+	running, err := r.inspectAfter(ctx, id, r.runProbes(ctx, id, facts))
+	if err != nil {
 		return err
 	}
 
-	running, err := r.docker.Inspect(ctx, id)
-	if err != nil {
-		return err
+	if !running.State.Running {
+		facts.Started, facts.StartError = false, r.exitedAfterReady(ctx, running)
+
+		return nil
 	}
 
 	facts.Ports, facts.PortsKnown = listeningPorts(running.State.PID, id)
@@ -136,13 +138,36 @@ func (r *runner) runOnOwnData(ctx context.Context, name string, side subject, fa
 	}
 
 	facts.Restarted = facts.RestartError == ""
-	if facts.Restarted {
-		if facts.ReadAgain, err = r.probe(ctx, id, r.options.Read); err != nil {
-			return err
-		}
+	if !facts.Restarted {
+		return r.docker.Stop(ctx, id, r.options.StopGrace)
+	}
+
+	facts.ReadAgain, err = r.probe(ctx, id, r.options.Read)
+
+	running, err := r.inspectAfter(ctx, id, err)
+	if err != nil {
+		return err
+	}
+
+	if !running.State.Running {
+		facts.Restarted, facts.RestartError = false, r.exitedAfterReady(ctx, running)
 	}
 
 	return r.docker.Stop(ctx, id, r.options.StopGrace)
+}
+
+func (r *runner) inspectAfter(ctx context.Context, id string, probeErr error) (engine.Container, error) {
+	container, err := r.docker.Inspect(ctx, id)
+	if probeErr != nil && (err != nil || container.State.Running) {
+		return container, probeErr
+	}
+
+	return container, err
+}
+
+func (r *runner) exitedAfterReady(ctx context.Context, container engine.Container) string {
+	return fmt.Sprintf("became ready, then exited with code %d%s",
+		container.State.ExitCode, r.logTail(ctx, container.ID))
 }
 
 func (r *runner) create(ctx context.Context, name, image string, volumes map[string]string) (string, error) {
