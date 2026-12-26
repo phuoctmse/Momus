@@ -134,6 +134,7 @@ Exclusions by path, in `.golangci.yml`:
 | `e2e/` | paralleltest | The tests share one Docker and check that nothing is left behind. |
 | `e2e/fixture/` | gosec G204, G304, G702, G703 | The fixture runs the command and writes the file that its test names. |
 | tests | gosec G204 | The tests build their own commands. |
+| `_windows_test.go` files | gosec G103 | The tests make a pipe server with Windows calls, which take pointers. |
 | tests | goconst | Repeated input is easier to read in a test table. |
 | `main.go` files | forbidigo, for `os.Stdout` and `os.Stderr` | Output starts there. |
 
@@ -141,7 +142,7 @@ Exclusions by path, in `.golangci.yml`:
 
 | Where | Linter | Why the finding is wrong |
 | --- | --- | --- |
-| `internal/engine/client.go`, `baseURL` | revive | The URL goes over a unix socket, so there is no TLS to use. |
+| `internal/engine/client.go`, `baseURL` | revive | The URL goes over a unix socket or a named pipe, so there is no TLS to use. |
 | `internal/engine/client.go`, `New` | staticcheck | "Docker" is a name, so it keeps its capital. |
 | `internal/engine/client.go`, `apiError` | errcheck | If the body breaks off, the part that arrived is still the best message. |
 | `tools/commitcheck/main.go`, `readCommits` | gosec | git runs without a shell, and the range comes after `--end-of-options`. |

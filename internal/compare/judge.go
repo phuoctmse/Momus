@@ -1,6 +1,7 @@
 package compare
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 )
@@ -151,6 +152,8 @@ func judgeOldData(oldFacts Facts, result upgrade) Check {
 	switch {
 	case !result.ran:
 		return checkf(checkOldData, Skip, "the old image left no data to try")
+	case !oldFacts.Restarted:
+		return checkf(checkOldData, Skip, "the old image does not restart on its own data either")
 	case result.startError != "":
 		return checkf(checkOldData, Break, "on data written by the old image, the new image %s", result.startError)
 	case !result.read.Ran:
@@ -158,6 +161,8 @@ func judgeOldData(oldFacts Facts, result upgrade) Check {
 			"the new image starts on the old data, but it was not read back; add -write and -read")
 	case result.read.CommandMissing:
 		return checkf(checkOldData, Skip, "the -read command is not in the new image; use one that both images have")
+	case !oldFacts.keepsData():
+		return checkf(checkOldData, Skip, "the old image does not read the same from its own data either")
 	case !result.read.OK || result.read.Output != oldFacts.Read.Output:
 		return checkf(checkOldData, Break,
 			"the new image starts but does not see data written by the old one (%s)", said(result.read))
@@ -200,6 +205,10 @@ func judgePorts(oldFacts, newFacts Facts) Check {
 }
 
 func judgeUser(oldFacts, newFacts Facts) Check {
+	if reason := cmp.Or(oldFacts.UIDError, newFacts.UIDError); reason != "" {
+		return checkf(checkUser, Skip, "%s", reason)
+	}
+
 	oldUIDs, newUIDs := strings.Join(oldFacts.UIDs, ","), strings.Join(newFacts.UIDs, ",")
 	if len(minus(oldFacts.UIDs, newFacts.UIDs))+len(minus(newFacts.UIDs, oldFacts.UIDs)) > 0 {
 		return checkf(checkUser, Note, "uid %s became %s; files owned by the old uid may not be writable",

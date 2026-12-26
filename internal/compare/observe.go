@@ -30,6 +30,7 @@ type Facts struct {
 	Health         Probe
 	HasHealthcheck bool
 	UIDs           []string
+	UIDError       string
 	Ports          []string
 	PortsKnown     bool
 	Volumes        map[string]engine.Tally
@@ -150,7 +151,11 @@ func (r *runner) create(ctx context.Context, name, image string, volumes map[str
 		network = "bridge"
 	}
 
-	spec := engine.Spec{Name: name, Image: image, User: r.options.User, Network: network, Env: r.options.Env}
+	spec := engine.Spec{
+		Name: name, Image: image, User: r.options.User, Network: network,
+		Env: r.options.Env, Command: r.options.Command,
+		ReadOnly: r.options.ReadOnly, CapDrop: r.options.CapDrop, Memory: r.options.Memory,
+	}
 	for _, path := range r.options.Volumes {
 		spec.Mounts = append(spec.Mounts, engine.Mount{Type: "volume", Source: volumes[path], Target: path})
 	}
@@ -284,6 +289,11 @@ func (r *runner) runProbes(ctx context.Context, id string, facts *Facts) error {
 	}
 
 	facts.UIDs, err = r.docker.UIDs(ctx, id)
+	if engine.IsInternalError(err) {
+		facts.UIDError = "Docker could not read the uid: " + said(Probe{Output: err.Error()})
+
+		return nil
+	}
 
 	return err
 }

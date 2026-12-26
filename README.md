@@ -47,7 +47,8 @@ go install github.com/phuoctmse/momus@latest
 
 ## Build and run
 
-Needs Go 1.27+ and Docker on Linux, macOS or WSL. There are no Go dependencies.
+Needs Go 1.27+ and Docker on Linux, macOS, WSL or Windows. There are no Go
+dependencies.
 
 ```sh
 go build -o momus .
@@ -55,14 +56,19 @@ docker pull OLD && docker pull NEW
 ./momus -e NAME=value OLD NEW
 ```
 
-momus needs a unix socket, so it does not run natively on Windows. There, use
-`scripts/dev.ps1`:
+On Windows, build `momus.exe` with `go build -o momus.exe .`. It reaches Docker
+through its named pipe, and the `ports` check is skipped. This was tried with
+Docker Desktop. `scripts/dev.ps1` runs momus in a Linux container instead, where
+the `ports` check works too:
 
 ```powershell
 scripts/dev.ps1 run <momus arguments>
 scripts/dev.ps1 test
 scripts/dev.ps1 e2e
 ```
+
+`DOCKER_HOST` can name another unix socket (`unix:///path`) or, on Windows,
+another pipe on the same machine (`npipe:////./pipe/NAME`).
 
 `scripts/postgres.sh OLD NEW` runs every check on two PostgreSQL images.
 
@@ -81,15 +87,27 @@ example, the old image itself does not start).
 | old data | the new image cannot start on, or read, the old image's data | `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
 | ports | a port that was reachable is closed or loopback-only | Docker on the same machine |
-| user | never breaks; notes that the uid changed | |
+| user | never breaks; notes that the uid changed | a `ps` that can print `uid` on the Docker host |
 | shutdown | the new image ignores the stop signal and is killed | |
 
 A check that could not run is printed as `-` with the reason. It is never
 counted as passed.
 
+`-command` replaces the `CMD` of both images, like `command` in a Compose file:
+an `ENTRYPOINT` still runs and gets it as arguments. Without it, or when it is
+empty, each image runs its own command. momus splits it into arguments, so
+nothing expands variables in it.
+
 `-ready`, `-write` and `-read` run without a shell, so they work on images that
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 Volumes default to the `VOLUME`s of the old image.
+
+If you run your image with limits, pass the same ones. They apply to both
+images, so a new image that breaks only under them is found:
+
+```sh
+momus -read-only -cap-drop ALL -memory 512m OLD NEW
+```
 
 ## Safety
 
@@ -99,6 +117,7 @@ Volumes default to the `VOLUME`s of the old image.
   read a queue. `-allow-network` turns that off.
 - **Environment values are hidden** in every line momus prints. Short or
   numeric values are shown unless the variable's name looks sensitive.
+  A secret written in `-command` is not hidden if an image prints it; use `-e`.
 - **Nothing is collected or sent.**
 - Access to Docker is equivalent to root on the machine. Do not run images from
   untrusted pull requests on a shared runner.
@@ -109,16 +128,18 @@ Volumes default to the `VOLUME`s of the old image.
 ## Limits
 
 - One container at a time: no Compose files, no dependencies between services.
-- No `command` override, read-only root file system, capabilities or memory limits.
-- `ports` is skipped when Docker runs in a VM, as Docker Desktop does.
+- `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
+- `ports` is skipped when Docker runs in a VM, as Docker Desktop does, and always
+  in `momus.exe`.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
 - "No break found" means these checks found none. It does not prove the swap is safe.
 
 ## What it has been tested on
 
-- Ten small images built `FROM scratch`: eight broken in one way each, two that
-  behave alike and must raise nothing (`e2e/`).
+- Fifteen small images built `FROM scratch`: eight broken in one way each,
+  three that break only under a limit, two for `-command`, two that behave alike
+  and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 

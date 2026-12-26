@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -31,11 +32,18 @@ CMD ["/app","serve"]
 `
 
 const (
+	ownerVariable = "MOMUS_E2E_OWNER"
+	fixtureLabel  = "momus-fixture"
+)
+
+const (
 	app       = "/app"
 	placement = "data placement"
 	recreate  = "recreate"
 	oldData   = "old data"
 )
+
+const memoryLimit = 64 << 20
 
 func dockerfiles() map[string]string {
 	withoutVolume := strings.Replace(base, "VOLUME /data\n", "", 1)
@@ -52,11 +60,18 @@ func dockerfiles() map[string]string {
 		"loopback": base + "ENV LISTEN=127.0.0.1:8080\n",
 		"port":     base + "ENV LISTEN=0.0.0.0:9090\n",
 		"crash":    base + "ENV CRASH=1\n",
+		"writes":   base + "ENV ALSO_WRITE=/other/file\n",
+		"root":     base + "USER 0\n",
+		"hungry":   base + "ENV HUNGRY=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
+		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
+		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
 	}
 }
 
-func imageRef(name string) string { return "momus-fixture:" + name }
+func owner() string { return os.Getenv(ownerVariable) }
+
+func imageRef(name string) string { return "momus-fixture:" + owner() + "-" + name }
 
 func TestMain(m *testing.M) {
 	folder, err := os.MkdirTemp("", "momus")
@@ -70,7 +85,15 @@ func TestMain(m *testing.M) {
 		}
 	}()
 
-	buildImages(context.Background(), folder)
+	if err := os.Setenv(ownerVariable, rand.Text()); err != nil {
+		panic(err)
+	}
+
+	ctx := context.Background()
+
+	defer removeImages(ctx)
+
+	buildImages(ctx, folder)
 	m.Run()
 }
 
@@ -84,11 +107,23 @@ func buildImages(ctx context.Context, folder string) {
 		panic(err)
 	}
 
+	from := "FROM scratch\n"
+	labelled := from + "LABEL " + fixtureLabel + "=" + owner() + "\n"
+
 	for name, dockerfile := range dockerfiles() {
 		image := exec.CommandContext(ctx, "docker", "build", "-q", "-t", imageRef(name), "-f", "-", folder)
-		image.Stdin = strings.NewReader(dockerfile)
+		image.Stdin = strings.NewReader(strings.Replace(dockerfile, from, labelled, 1))
 		mustRun(image)
 	}
+}
+
+func removeImages(ctx context.Context) {
+	args := []string{"image", "rm", "--force"}
+	for name := range dockerfiles() {
+		args = append(args, imageRef(name))
+	}
+
+	mustRun(exec.CommandContext(ctx, "docker", args...))
 }
 
 func mustRun(command *exec.Cmd) {
@@ -106,7 +141,7 @@ func compareOptions(oldName, newName string) compare.Options {
 	}
 }
 
-func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
+func connect(t *testing.T) *engine.Client {
 	t.Helper()
 
 	docker, err := engine.New(t.Context())
@@ -114,7 +149,15 @@ func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
 		t.Fatal(err)
 	}
 
-	report, err := compare.Run(t.Context(), docker, options, t.Logf)
+	docker.Owner = owner()
+
+	return docker
+}
+
+func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
+	t.Helper()
+
+	report, err := compare.Run(t.Context(), connect(t), options, t.Logf)
 
 	checkNothingLeft(t)
 
@@ -124,14 +167,31 @@ func runMomus(t *testing.T, options compare.Options) (compare.Report, error) {
 func checkNothingLeft(t *testing.T) {
 	t.Helper()
 
-	for _, list := range [][]string{{"ps", "-aq"}, {"volume", "ls", "-q"}} {
-		args := slices.Concat(list, []string{"--filter", "label=" + engine.Label})
+	if left := leftovers(t); len(left) > 0 {
+		t.Errorf("left behind %q", left)
+	}
+}
+
+func leftovers(t *testing.T) []string {
+	t.Helper()
+
+	var names []string
+
+	for _, list := range [][]string{
+		{"ps", "--all", "--format", "container {{.Names}}"},
+		{"volume", "ls", "--format", "volume {{.Name}}"},
+	} {
+		args := slices.Concat(list, []string{"--filter", "label=" + engine.Label + "=" + owner()})
 
 		output, err := exec.CommandContext(t.Context(), "docker", args...).Output()
-		if err != nil || len(output) > 0 {
-			t.Errorf("docker %v: left behind %q (%v)", args, output, err)
+		if err != nil {
+			t.Fatalf("docker %v: %v", args, err)
 		}
+
+		names = slices.AppendSeq(names, strings.Lines(string(output)))
 	}
+
+	return names
 }
 
 func breaksIn(report compare.Report) ([]string, string) {
@@ -186,6 +246,105 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 	}
 }
 
+func TestLeftoverCheckSeesOnlyItsOwnRun(t *testing.T) {
+	own, other := connect(t), connect(t)
+	other.Owner = "other-than-" + owner()
+
+	for _, docker := range []*engine.Client{own, other} {
+		leaveBehind(t, docker, "momus-"+docker.Owner)
+	}
+
+	want := []string{"container momus-" + owner() + "\n", "volume momus-" + owner() + "\n"}
+	if left := leftovers(t); !slices.Equal(left, want) {
+		t.Errorf("leftovers = %q, want %q", left, want)
+	}
+}
+
+func leaveBehind(t *testing.T, docker *engine.Client, name string) {
+	t.Helper()
+
+	t.Cleanup(func() {
+		ctx := context.WithoutCancel(t.Context())
+		if err := docker.RemoveWithAnonymousVolumes(ctx, name); err != nil {
+			t.Error(err)
+		}
+
+		if err := docker.RemoveVolume(ctx, name); err != nil {
+			t.Error(err)
+		}
+	})
+
+	if err := docker.CreateVolume(t.Context(), name); err != nil {
+		t.Fatal(err)
+	}
+
+	container := engine.Spec{Name: name, Image: imageRef("base"), Network: "none"}
+	if _, err := docker.Create(t.Context(), container); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkBreaks(t *testing.T, options compare.Options, want []string, mentionedAs string) {
+	t.Helper()
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	breaks, details := breaksIn(report)
+	if !slices.Equal(breaks, want) || !strings.Contains(details, mentionedAs) {
+		t.Errorf("breaks = %q, want %q that mention %q\n%+v", breaks, want, mentionedAs, report.Checks)
+	}
+}
+
+func TestFindsWhatBreaksOnlyUnderALimit(t *testing.T) {
+	for _, test := range []struct {
+		image       string
+		limit       func(*compare.Options)
+		mentionedAs string
+	}{
+		{"writes", func(options *compare.Options) { options.ReadOnly = true }, "read-only file system"},
+		{"root", func(options *compare.Options) { options.CapDrop = []string{"ALL"} }, "permission denied"},
+		{"hungry", func(options *compare.Options) { options.Memory = memoryLimit }, "exited with code 137"},
+	} {
+		t.Run(test.image, func(t *testing.T) {
+			options := compareOptions("base", test.image)
+			options.Ready = nil
+
+			checkBreaks(t, options, nil, "")
+
+			test.limit(&options)
+			checkBreaks(t, options, []string{"start", oldData}, test.mentionedAs)
+
+			options.Old, options.New = options.New, options.Old
+
+			_, err := runMomus(t, options)
+			if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
+				t.Errorf("the old image breaks under the limit: err = %v", err)
+			}
+		})
+	}
+}
+
+func TestSameBehaviourUnderEveryLimitIsAllOK(t *testing.T) {
+	for _, image := range []string{"base", "rebuilt"} {
+		t.Run(image, func(t *testing.T) {
+			options := compareOptions("base", image)
+			options.ReadOnly, options.CapDrop, options.Memory = true, []string{"ALL"}, memoryLimit
+
+			report, err := runMomus(t, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if report.Count(compare.OK) != len(report.Checks) {
+				t.Errorf("not every check is ok: %+v", report.Checks)
+			}
+		})
+	}
+}
+
 func TestFindsMovedDataWithoutAnyCommand(t *testing.T) {
 	options := compareOptions("base", "moved")
 	options.Ready, options.Write, options.Read, options.Health = nil, nil, nil, nil
@@ -201,23 +360,25 @@ func TestFindsMovedDataWithoutAnyCommand(t *testing.T) {
 }
 
 func TestHidesSecretsPrintedByTheImage(t *testing.T) {
-	options := compareOptions("base", "crash")
-	options.Env = []string{"DB_PASSWORD=s3cr3t-value"}
+	for _, value := range []string{"s3cr3t-value", strings.Repeat("s3cr3t-line\n", 9)} {
+		options := compareOptions("base", "crash")
+		options.Env = []string{"DB_PASSWORD=" + value}
 
-	report, err := runMomus(t, options)
-	if err != nil {
-		t.Fatal(err)
-	}
+		report, err := runMomus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
 
-	if text := fmt.Sprint(report); strings.Contains(text, "s3cr3t") || !strings.Contains(text, "***") {
-		t.Error(text)
-	}
+		if text := fmt.Sprint(report); strings.Contains(text, "s3cr3t") || !strings.Contains(text, "***") {
+			t.Error(text)
+		}
 
-	options.Old, options.New = options.New, options.Old
+		options.Old, options.New = options.New, options.Old
 
-	_, err = runMomus(t, options)
-	if err == nil || strings.Contains(err.Error(), "s3cr3t") {
-		t.Error(err)
+		_, err = runMomus(t, options)
+		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Error(err)
+		}
 	}
 }
 
@@ -242,16 +403,57 @@ func TestRefusesABrokenBaseline(t *testing.T) {
 	}
 }
 
+func TestCommandReplacesTheCommandOfBothImagesInEveryRun(t *testing.T) {
+	options := compareOptions("wrongcmd", "wrongcmd")
+
+	_, err := runMomus(t, options)
+	if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
+		t.Fatalf("the image works with its own command, so it proves nothing: %v", err)
+	}
+
+	options.Command = []string{app, "serve"}
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+}
+
+func TestFindsABreakThatOnlyTheCommandCauses(t *testing.T) {
+	options := compareOptions("base", "entry")
+
+	for _, test := range []struct {
+		command, onlyBreaks []string
+		mentionedAs         string
+	}{
+		{nil, nil, ""},
+		{[]string{app, "serve"}, []string{"start", oldData}, "unknown command /app"},
+	} {
+		options.Command = test.command
+
+		report, err := runMomus(t, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		breaks, details := breaksIn(report)
+		if !slices.Equal(breaks, test.onlyBreaks) || !strings.Contains(details, test.mentionedAs) {
+			t.Errorf("command %q: breaks = %q, want %q\n%+v", test.command, breaks, test.onlyBreaks, report.Checks)
+		}
+	}
+}
+
 func TestInterruptedRunCleansUp(t *testing.T) {
 	const (
 		firstAfter = 5 * time.Millisecond
 		lastAfter  = 1500 * time.Millisecond
 	)
 
-	docker, err := engine.New(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
+	docker := connect(t)
 
 	for after := firstAfter; after < lastAfter; after += firstAfter + after/8 {
 		ctx, cancel := context.WithTimeout(t.Context(), after)

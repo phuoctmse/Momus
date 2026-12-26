@@ -13,11 +13,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the reason.
 - Flags: `-e`, `-v`, `-user`, `-ready`, `-write`, `-read`, `-health`,
   `-timeout`, `-settle`, `-stop-timeout`, `-allow-network` and `-json`.
+- `-command` replaces the command of both images, like `command` in Compose.
+- `-read-only`, `-cap-drop` and `-memory` run both images with a read-only root
+  file system, fewer capabilities and a memory limit.
 - `momus -version` prints the version, the commit and the Go version.
 - `momus clean` removes containers and volumes left by interrupted runs.
+- `momus.exe` reaches Docker on Windows through its named pipe, by default
+  `npipe:////./pipe/docker_engine`. It skips the `ports` check.
 - Exit codes: 0 nothing broke, 1 something broke, 2 could not compare.
 - Containers have no network by default.
 - Environment values are masked in what momus prints.
 - Host folders and existing volumes are refused.
 - `scripts/postgres.sh` runs every check on two PostgreSQL images.
 - End-to-end tests with images built `FROM scratch`.
+
+### Fixed
+
+- A `-v` path given twice is used once instead of stopping the run.
+- When the Docker host's `ps` cannot print the uid, as with BusyBox, only the
+  `user` check is skipped instead of stopping the run.
+- Each line of an environment value with several lines is masked, so a cut log no
+  longer shows part of a private key.
+- `old data` no longer blames the new image when the old image cannot use its own
+  data after a restart either. The check is skipped.

@@ -57,6 +57,25 @@ func TestMask(t *testing.T) {
 	}
 }
 
+func TestMaskHidesEachLineOfAValue(t *testing.T) {
+	t.Parallel()
+
+	const value = "line-one\n  line-two\r\n123456\nab\n"
+
+	mask := newMasker([]string{"SIGNING_KEY=" + value, "SETTINGS=debug=on\n5432"})
+
+	for text, want := range map[string]string{
+		value:                    "***",
+		"log:\nline-two\n123456": "log:\n***\n***",
+		`"line-one\nline-two"`:   `"***\n***"`,
+		"debug=on 5432 ab":       "*** 5432 ab",
+	} {
+		if got := mask(text); got != want {
+			t.Errorf("mask(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestWritten(t *testing.T) {
 	t.Parallel()
 

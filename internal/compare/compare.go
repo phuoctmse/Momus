@@ -61,6 +61,7 @@ type Options struct {
 	Env          []string
 	Volumes      []string
 	User         string
+	Command      []string
 	Ready        []string
 	Write, Read  []string
 	Health       []string
@@ -68,6 +69,9 @@ type Options struct {
 	Settle       time.Duration
 	StopGrace    time.Duration
 	AllowNetwork bool
+	ReadOnly     bool
+	CapDrop      []string
+	Memory       int64
 }
 
 func Run(

@@ -5,7 +5,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
+	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -16,6 +20,13 @@ const (
 	defaultTimeout   = 60 * time.Second
 	defaultSettle    = 3 * time.Second
 	defaultStopGrace = 10 * time.Second
+)
+
+const (
+	kilobyte      = 1 << 10
+	megabyte      = 1 << 20
+	gigabyte      = 1 << 30
+	minimumMemory = 6 * megabyte
 )
 
 type list []string
@@ -30,10 +41,13 @@ func (l *list) Set(value string) error {
 
 type input struct {
 	env, volumes               list
-	user                       string
+	user, command              string
 	ready, write, read, health string
 	timeout, settle, stopGrace time.Duration
 	allowNetwork               bool
+	readOnly                   bool
+	capDrop                    list
+	memory                     int64
 	asJSON                     bool
 	showVersion                bool
 }
@@ -50,6 +64,8 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 	flags.Var(&in.volumes, "v",
 		"`path` inside the container to keep in a temporary volume; repeatable (default: the old image's VOLUMEs)")
 	flags.StringVar(&in.user, "user", "", "run both images as this `uid[:gid]`")
+	flags.StringVar(&in.command, "command", "",
+		"`command` that both images run instead of their own CMD, like command in your Compose file")
 	flags.StringVar(&in.ready, "ready", "", "`command` that succeeds once the service is ready")
 	flags.StringVar(&in.write, "write", "", "`command` that stores some data")
 	flags.StringVar(&in.read, "read", "", "`command` that prints that data")
@@ -61,10 +77,49 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 	flags.DurationVar(&in.stopGrace, "stop-timeout", defaultStopGrace, "how long an image may take to stop")
 	flags.BoolVar(&in.allowNetwork, "allow-network", false,
 		"give the containers network access; they can then reach real systems")
+	flags.BoolVar(&in.readOnly, "read-only", false, "make the root file system of both images read-only")
+	flags.Var(&in.capDrop, "cap-drop",
+		"Linux `capability` to take from both images, such as NET_RAW, or ALL; repeatable")
+	flags.Func("memory", "memory limit for each container, a `size` such as 512m; no swap on top (default: no limit)",
+		in.setMemory)
 	flags.BoolVar(&in.asJSON, "json", false, "print the report as JSON")
 	flags.BoolVar(&in.showVersion, "version", false, "print the version, commit and Go version, then exit")
 
 	return flags
+}
+
+func (in *input) setMemory(value string) error {
+	size, err := parseSize(value)
+	if err != nil {
+		return err
+	}
+
+	if size < minimumMemory {
+		return errors.New("the minimum is 6m")
+	}
+
+	in.memory = size
+
+	return nil
+}
+
+func parseSize(text string) (int64, error) {
+	lower := strings.ToLower(text)
+	digits := strings.TrimRight(lower, "bkmg")
+
+	units := map[string]int64{"": 1, "b": 1, "k": kilobyte, "m": megabyte, "g": gigabyte}
+	unit, known := units[lower[len(digits):]]
+
+	count, err := strconv.ParseInt(digits, 10, 64)
+	if errors.Is(err, strconv.ErrRange) || known && count > math.MaxInt64/unit {
+		return 0, errors.New("too large")
+	}
+
+	if err != nil || !known || count < 0 {
+		return 0, errors.New("want a whole number with b, k, m or g, such as 512m")
+	}
+
+	return count * unit, nil
 }
 
 func (in *input) options(oldImage, newImage string) (compare.Options, error) {
@@ -73,6 +128,7 @@ func (in *input) options(oldImage, newImage string) (compare.Options, error) {
 		User:    in.user,
 		Timeout: in.timeout, Settle: in.settle, StopGrace: in.stopGrace,
 		AllowNetwork: in.allowNetwork,
+		ReadOnly:     in.readOnly, CapDrop: in.capDrop, Memory: in.memory,
 	}
 
 	if err := in.addEnv(&options); err != nil {
@@ -117,7 +173,10 @@ func (in *input) addVolumes(options *compare.Options) error {
 			return err
 		}
 
-		options.Volumes = append(options.Volumes, strings.TrimSuffix(volume, "/"))
+		target := path.Clean(volume)
+		if !slices.Contains(options.Volumes, target) {
+			options.Volumes = append(options.Volumes, target)
+		}
 	}
 
 	return nil
@@ -128,6 +187,7 @@ func (in *input) addCommands(options *compare.Options) error {
 		name, line string
 		argv       *[]string
 	}{
+		{"command", in.command, &options.Command},
 		{"ready", in.ready, &options.Ready},
 		{"write", in.write, &options.Write},
 		{"read", in.read, &options.Read},

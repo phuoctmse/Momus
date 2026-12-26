@@ -21,11 +21,17 @@ func newMasker(env []string) func(string) string {
 
 	for _, variable := range env {
 		name, value, ok := strings.Cut(variable, "=")
-		if !ok || value == "" || (harmless(value) && !sensitiveName.MatchString(name)) {
+		sensitive := sensitiveName.MatchString(name)
+
+		if !ok || value == "" || (harmless(value) && !sensitive) {
 			continue
 		}
 
 		hidden[value] = true
+		for _, line := range maskedLines(value, sensitive) {
+			hidden[line] = true
+		}
+
 		if password := urlPassword(value); password != "" {
 			hidden[password] = true
 			hidden[url.QueryEscape(password)] = true
@@ -46,6 +52,19 @@ func newMasker(env []string) func(string) string {
 
 		return text
 	}
+}
+
+func maskedLines(value string, sensitive bool) []string {
+	var lines []string
+
+	for untrimmed := range strings.Lines(value) {
+		line := strings.TrimSpace(untrimmed)
+		if len(line) >= shortestMaskedLen && (sensitive || !harmless(line)) {
+			lines = append(lines, line)
+		}
+	}
+
+	return lines
 }
 
 func urlPassword(value string) string {

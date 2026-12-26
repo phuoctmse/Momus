@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -21,7 +20,7 @@ import (
 const Label = "io.github.phuoctmse.momus"
 
 const (
-	defaultSocket    = "/var/run/docker.sock"
+	defaultOwner     = "1"
 	baseURL          = "http://docker" //nolint:revive
 	errorBodyLimit   = 64 << 10
 	outputLimit      = 64 << 10
@@ -35,6 +34,7 @@ const (
 )
 
 type Client struct {
+	Owner      string
 	http       *http.Client
 	apiVersion string
 }
@@ -52,15 +52,21 @@ func IsNotFound(err error) bool {
 	return errors.As(err, &answer) && answer.Status == http.StatusNotFound
 }
 
+func IsInternalError(err error) bool {
+	var answer *APIError
+
+	return errors.As(err, &answer) && answer.Status == http.StatusInternalServerError
+}
+
 func New(ctx context.Context) (*Client, error) {
-	socket, err := socketPath()
+	docker, err := dockerEndpoint()
 	if err != nil {
 		return nil, err
 	}
 
-	client := &Client{http: &http.Client{Transport: &http.Transport{
+	client := &Client{Owner: defaultOwner, http: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+			return docker.dial(ctx, docker.address)
 		},
 	}}}
 
@@ -71,7 +77,7 @@ func New(ctx context.Context) (*Client, error) {
 
 	res, err := client.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach Docker at %s: %w", socket, err)
+		return nil, fmt.Errorf("cannot reach Docker at %s: %w", docker.address, err)
 	}
 
 	res.Body.Close()
@@ -82,20 +88,6 @@ func New(ctx context.Context) (*Client, error) {
 	}
 
 	return client, nil
-}
-
-func socketPath() (string, error) {
-	host := os.Getenv("DOCKER_HOST")
-	if host == "" {
-		return defaultSocket, nil
-	}
-
-	socket, ok := strings.CutPrefix(host, "unix://")
-	if !ok {
-		return "", fmt.Errorf("DOCKER_HOST=%s: only unix:// is supported", host)
-	}
-
-	return socket, nil
 }
 
 type Healthcheck struct {
@@ -125,7 +117,7 @@ func (c *Client) Image(ctx context.Context, ref string) (Image, error) {
 
 func (c *Client) CreateVolume(ctx context.Context, name string) error {
 	return c.call(ctx, http.MethodPost, "/volumes/create", nil,
-		map[string]any{"Name": name, "Labels": map[string]string{Label: "1"}}, nil)
+		map[string]any{"Name": name, "Labels": c.labels()}, nil)
 }
 
 func (c *Client) RemoveVolume(ctx context.Context, name string) error {
@@ -140,8 +132,11 @@ type Mount struct {
 
 type Spec struct {
 	Name, Image, User, Network string
-	Env                        []string
+	Env, Command               []string
 	Mounts                     []Mount
+	ReadOnly                   bool
+	CapDrop                    []string
+	Memory                     int64
 }
 
 type created struct {
@@ -153,12 +148,23 @@ func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
 
 	body := map[string]any{
 		"Image": spec.Image, "Env": spec.Env, "User": spec.User,
-		"Labels":     map[string]string{Label: "1"},
-		"HostConfig": map[string]any{"NetworkMode": spec.Network, "Mounts": spec.Mounts},
+		"Labels": c.labels(),
+		"HostConfig": map[string]any{
+			"NetworkMode": spec.Network, "Mounts": spec.Mounts,
+			"ReadonlyRootfs": spec.ReadOnly, "CapDrop": spec.CapDrop,
+			"Memory": spec.Memory, "MemorySwap": spec.Memory,
+		},
 	}
-	err := c.call(ctx, http.MethodPost, "/containers/create", url.Values{"name": {spec.Name}}, body, &container)
+	if len(spec.Command) > 0 {
+		body["Cmd"] = spec.Command
+	}
 
-	return container.ID, err
+	err := c.call(ctx, http.MethodPost, "/containers/create", url.Values{"name": {spec.Name}}, body, &container)
+	if err != nil || spec.Memory == 0 {
+		return container.ID, err
+	}
+
+	return container.ID, c.checkMemoryLimit(ctx, container.ID, spec.Memory)
 }
 
 func (c *Client) Start(ctx context.Context, id string) error {
@@ -193,10 +199,15 @@ type ContainerMount struct {
 	Destination string `json:"Destination"`
 }
 
+type HostConfig struct {
+	Memory int64 `json:"Memory"`
+}
+
 type Container struct {
-	ID     string           `json:"Id"`
-	State  ContainerState   `json:"State"`
-	Mounts []ContainerMount `json:"Mounts"`
+	ID         string           `json:"Id"`
+	State      ContainerState   `json:"State"`
+	Mounts     []ContainerMount `json:"Mounts"`
+	HostConfig HostConfig       `json:"HostConfig"`
 }
 
 func (c *Client) Inspect(ctx context.Context, id string) (Container, error) {
@@ -420,6 +431,21 @@ func (c *Client) Clean(ctx context.Context) (int, error) {
 	}
 
 	return removed, nil
+}
+
+func (c *Client) labels() map[string]string { return map[string]string{Label: c.Owner} }
+
+func (c *Client) checkMemoryLimit(ctx context.Context, id string, limit int64) error {
+	container, err := c.Inspect(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if container.HostConfig.Memory != limit {
+		return errors.New("the memory limit was dropped; Docker cannot limit memory on this machine")
+	}
+
+	return nil
 }
 
 func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {

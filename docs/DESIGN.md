@@ -10,10 +10,33 @@ code cannot show.
   then again on the same volumes after its container is deleted. The second run
   shows whether the data survives.
 - After that, the new image starts once on the volumes that the old image wrote.
+- `old data` is skipped when the old image cannot restart on its own data, or does
+  not read the same from it. The new image is then not to blame.
 - People mount what the old image documents, so its `VOLUME`s are the default
   for `-v`.
+- `-command` goes to every container, also the one on the old data. Only then
+  does each run start what a Compose file would start. It replaces `CMD` and not
+  `ENTRYPOINT`, as `command` in Compose does. An image that gained an
+  `ENTRYPOINT` can break under it, and the report should show that.
+- An empty `-command` counts as not given, like the other command flags. Docker
+  cannot clear a `CMD` this way: it uses the image's own when it gets none.
 - If the old image itself does not work, there is nothing to compare with. momus
   then stops with a `BaselineError`.
+
+## Limits
+
+- `-read-only`, `-cap-drop` and `-memory` have the names that `docker run` uses.
+  They apply to every container of a run, so a limit that the old image cannot
+  stand ends in a `BaselineError`.
+- `docker run -m` alone also allows as much swap as memory. momus allows none:
+  otherwise the same image would be killed on a machine without swap and only
+  be slow on one with swap. A kernel that cannot limit swap ignores this.
+- Docker drops a memory limit with only a warning when the machine cannot apply
+  it. momus reads the limit back and stops when it is gone, because the result
+  would be about a run without a limit.
+- Docker checks the capability names, so momus needs no list that goes stale.
+- With a read-only root, the volumes under test stay writable. Docker still
+  lists changes and reads files, so finding where data went works as before.
 
 ## Creating and cleaning up
 
@@ -28,7 +51,8 @@ code cannot show.
 - The first container is removed before the second one starts, and again at the
   end. The second time is for runs that stop halfway, and does nothing otherwise.
 - Every resource has the label `io.github.phuoctmse.momus`. `momus clean` finds
-  what to remove by that label.
+  what to remove by that label, whatever its value. The value is the client's
+  `Owner`. momus always uses the same one, and only the end-to-end tests set it.
 
 ## Readiness
 
@@ -42,8 +66,8 @@ code cannot show.
 
 ## Commands without a shell
 
-- `-ready`, `-write` and `-read` are split into arguments by momus. Images
-  without a shell can then run them. Quotes and backslashes work.
+- `-command`, `-ready`, `-write` and `-read` are split into arguments by momus.
+  Images without a shell can then run them. Quotes and backslashes work.
 - Docker reports a missing command in two ways: as an error when it starts, or
   as exit code 126 or 127 with a message. Both count as missing. A missing
   command says nothing about the data, so `recreate` and `old data` are skipped.
@@ -66,8 +90,17 @@ code cannot show.
 - Ports are read from the host's `/proc`, so the image needs no tools.
 - If the container's ID is not in that process's cgroup, Docker runs in another
   machine or VM. The ports are then unknown, and the check is skipped.
+- Windows has no `/proc`, and Linux containers run in a VM there. So `momus.exe`
+  always skips the check, for the same reason.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
+
+## User
+
+- Docker runs the host's `ps` to list the processes. BusyBox `ps` cannot print the
+  uid, and Docker then answers with status 500. Only the `user` check is skipped.
+- Any other error still stops the run. Status 409, for example, means that the
+  container has stopped, and that must not be hidden.
 
 ## Shutdown
 
@@ -83,13 +116,31 @@ code cannot show.
   unreadable.
 - The password inside a URL is hidden on its own too, both as written and
   decoded.
+- Each line of a value with several lines, such as a private key, is hidden on its
+  own too. Logs and output are cut to a few lines before they reach the masker,
+  so the whole value may not be there. Lines under four characters stay visible.
 - Longer values are replaced first, so a value that contains another one is
   hidden whole.
 
 ## Docker API
 
-- The client covers only the calls momus needs, over a unix socket. The host
-  name in `http://docker` is a placeholder, and nothing leaves the machine.
+- The client covers only the calls momus needs, over a unix socket or, on
+  Windows, a named pipe. The host name in `http://docker` is a placeholder, and
+  nothing leaves the machine.
+- A pipe on another machine is refused, because Docker would then run there. A
+  pipe name with a backslash is refused too: Windows does not allow one, and `..`
+  in it could lead to another machine.
+- The pipe is opened for overlapped I/O. Otherwise Windows lets a write wait for
+  a pending read on the same handle, and an HTTP request would hang. It also
+  gives deadlines, and closing the pipe ends a pending read.
+- Any program can create a pipe with Docker's name while Docker is not running.
+  The pipe is opened so that its server sees an anonymous client and cannot act
+  as the user.
+- A pipe is busy when all its instances are taken. That passes quickly, so momus
+  asks again for up to 10 seconds.
+- momus sends no input to the commands it runs. So the request never has to be
+  half-closed, which a byte pipe cannot do. The answer ends when Docker closes
+  the pipe or sends an empty message, and Go reads both as the end.
 - Output of a command and logs are kept up to 64 KiB. The rest is read and
   dropped, so the stream still ends properly.
 - When the body of an error answer cannot be read to the end, the part that
@@ -99,10 +150,27 @@ code cannot show.
 
 - Every image is built `FROM scratch`, so no registry is needed. Later lines in
   a Dockerfile override earlier ones, so most broken images only add a line.
+- Three images break only under a limit. `writes` writes a file outside the
+  volume. `root` is root without owning `/data`, so it needs the capability to
+  ignore file permissions. `hungry` fills 128 MB, twice the limit in the test.
+- Their test has no `-ready` command. `hungry` needs a moment to reach the limit,
+  and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
+- Two test runs may use one Docker at the same time. Each picks a random owner,
+  uses it in its image tags and as the value of momus's label, and looks only
+  for leftovers with that value. The client sets the label itself, so it is also
+  on what an interrupted run created. Comparing lists from before and after
+  would blame one run for what the other creates.
+- The owner is kept in an environment variable of the test process, because
+  global variables are not allowed.
+- The owner is also a label at the top of each image. Without it, equal images
+  of two runs would be one image in Docker, and one run could remove it while
+  the other is building it.
+- The images are removed by name and with `--force`, which accepts names that
+  do not exist. So it also works when a build failed halfway.
 
 ## Comment check
 
