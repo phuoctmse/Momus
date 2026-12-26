@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -117,7 +119,10 @@ func (in *input) addVolumes(options *compare.Options) error {
 			return err
 		}
 
-		options.Volumes = append(options.Volumes, strings.TrimSuffix(volume, "/"))
+		target := path.Clean(volume)
+		if !slices.Contains(options.Volumes, target) {
+			options.Volumes = append(options.Volumes, target)
+		}
 	}
 
 	return nil
