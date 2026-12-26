@@ -213,6 +213,8 @@ code cannot show.
 - momus sends no input to the commands it runs. So the request never has to be
   half-closed, which a byte pipe cannot do. The answer ends when Docker closes
   the pipe or sends an empty message, and Go reads both as the end.
+- The pipe server in the tests returns a bare `os.ErrDeadlineExceeded`. A file wraps
+  it, and `net/http` would then take its own deadline for a client that is gone.
 - Output of a command and logs are kept up to 64 KiB. The rest is read and
   dropped, so the stream still ends properly.
 - When the body of an error answer cannot be read to the end, the part that
