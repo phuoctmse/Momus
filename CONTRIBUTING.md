@@ -23,8 +23,9 @@ You need Go 1.27+ and Docker. There are no Go dependencies.
 go build -o momus .
 ```
 
-momus talks to Docker over a unix socket, so it runs on Linux, macOS, WSL or in
-a Linux container, not natively on Windows.
+momus talks to Docker over a unix socket, or over a named pipe on Windows. The
+named pipe has only been tested with a server made by the unit tests, not with a
+real Docker.
 
 ## Run the tests
 
@@ -53,7 +54,7 @@ expect every check to run then fail.
 | Linux | Run the three commands above with Docker on the same machine. |
 | macOS | Not tried. With Docker in a VM, expect the `ports` failures above. |
 | WSL | Needs Go inside WSL. With Docker Desktop, expect the `ports` failures above. |
-| Windows | Use `scripts/dev.ps1`. |
+| Windows | Use `scripts/dev.ps1`. `go test ./...` also runs natively, and only there tests the named pipe. |
 
 The end-to-end tests also pass in a `golang:1.27` Linux container that has the
 Docker CLI, the Docker socket and `--pid=host`, on Docker Desktop.

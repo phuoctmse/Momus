@@ -90,6 +90,8 @@ code cannot show.
 - Ports are read from the host's `/proc`, so the image needs no tools.
 - If the container's ID is not in that process's cgroup, Docker runs in another
   machine or VM. The ports are then unknown, and the check is skipped.
+- Windows has no `/proc`, and Linux containers run in a VM there. So `momus.exe`
+  always skips the check, for the same reason.
 - Loopback sockets are left out because other containers cannot reach them.
   Ports from 32768 up are left out because they are usually assigned at random.
 
@@ -122,8 +124,23 @@ code cannot show.
 
 ## Docker API
 
-- The client covers only the calls momus needs, over a unix socket. The host
-  name in `http://docker` is a placeholder, and nothing leaves the machine.
+- The client covers only the calls momus needs, over a unix socket or, on
+  Windows, a named pipe. The host name in `http://docker` is a placeholder, and
+  nothing leaves the machine.
+- A pipe on another machine is refused, because Docker would then run there. A
+  pipe name with a backslash is refused too: Windows does not allow one, and `..`
+  in it could lead to another machine.
+- The pipe is opened for overlapped I/O. Otherwise Windows lets a write wait for
+  a pending read on the same handle, and an HTTP request would hang. It also
+  gives deadlines, and closing the pipe ends a pending read.
+- Any program can create a pipe with Docker's name while Docker is not running.
+  The pipe is opened so that its server sees an anonymous client and cannot act
+  as the user.
+- A pipe is busy when all its instances are taken. That passes quickly, so momus
+  asks again for up to 10 seconds.
+- momus sends no input to the commands it runs. So the request never has to be
+  half-closed, which a byte pipe cannot do. The answer ends when Docker closes
+  the pipe or sends an empty message, and Go reads both as the end.
 - Output of a command and logs are kept up to 64 KiB. The rest is read and
   dropped, so the stream still ends properly.
 - When the body of an error answer cannot be read to the end, the part that

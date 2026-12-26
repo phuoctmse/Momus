@@ -136,6 +136,9 @@ linters:
       - path: _test\.go$
         linters: [gosec]
         text: "G204"
+      - path: _windows_test\.go$
+        linters: [gosec]
+        text: "G103"
       - path: _test\.go$
         linters: [goconst]
       - path: (^|/)main\.go$

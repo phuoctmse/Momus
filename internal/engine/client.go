@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +21,6 @@ const Label = "io.github.phuoctmse.momus"
 
 const (
 	defaultOwner     = "1"
-	defaultSocket    = "/var/run/docker.sock"
 	baseURL          = "http://docker" //nolint:revive
 	errorBodyLimit   = 64 << 10
 	outputLimit      = 64 << 10
@@ -61,14 +59,14 @@ func IsInternalError(err error) bool {
 }
 
 func New(ctx context.Context) (*Client, error) {
-	socket, err := socketPath()
+	docker, err := dockerEndpoint()
 	if err != nil {
 		return nil, err
 	}
 
 	client := &Client{Owner: defaultOwner, http: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+			return docker.dial(ctx, docker.address)
 		},
 	}}}
 
@@ -79,7 +77,7 @@ func New(ctx context.Context) (*Client, error) {
 
 	res, err := client.http.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("cannot reach Docker at %s: %w", socket, err)
+		return nil, fmt.Errorf("cannot reach Docker at %s: %w", docker.address, err)
 	}
 
 	res.Body.Close()
@@ -90,20 +88,6 @@ func New(ctx context.Context) (*Client, error) {
 	}
 
 	return client, nil
-}
-
-func socketPath() (string, error) {
-	host := os.Getenv("DOCKER_HOST")
-	if host == "" {
-		return defaultSocket, nil
-	}
-
-	socket, ok := strings.CutPrefix(host, "unix://")
-	if !ok {
-		return "", fmt.Errorf("DOCKER_HOST=%s: only unix:// is supported", host)
-	}
-
-	return socket, nil
 }
 
 type Healthcheck struct {
