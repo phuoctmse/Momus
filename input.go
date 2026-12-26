@@ -62,7 +62,8 @@ func (in *input) flagSet(output io.Writer) *flag.FlagSet {
 	flags.Var(&in.env, "e",
 		"environment variable `NAME=VALUE`, or NAME to take it from your shell; repeatable")
 	flags.Var(&in.volumes, "v",
-		"`path` inside the container to keep in a temporary volume; repeatable (default: the old image's VOLUMEs)")
+		"`path` inside the container to keep in a temporary volume; repeatable "+
+			"(default: the old image's VOLUMEs, or the new one's if it has none)")
 	flags.StringVar(&in.user, "user", "", "run both images as this `uid[:gid]`")
 	flags.StringVar(&in.command, "command", "",
 		"`command` that both images run instead of their own CMD, like command in your Compose file")

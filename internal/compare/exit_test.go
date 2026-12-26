@@ -118,7 +118,7 @@ func TestOldExitAfterReady(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	options := Options{Old: "old", New: "new", Read: []string{"get"}, Timeout: time.Minute}
+	options := Options{Old: "old", New: "new", Volumes: []string{"/data"}, Read: []string{"get"}, Timeout: time.Minute}
 
 	_, err = Run(t.Context(), client, options, t.Logf)
 	if _, ok := errors.AsType[*BaselineError](err); !ok || !strings.Contains(err.Error(), "exited with code 3") {

@@ -55,6 +55,7 @@ func dockerfiles() map[string]string {
 		"moved":    withoutVolume + "ENV DATA=/other\n",
 		"anon":     withoutVolume + "ENV DATA=/other\nVOLUME /other\n",
 		"uid":      ownedByOther + "USER 2000\n",
+		"novolume": withoutVolume,
 		"noshell":  strings.Replace(base, "COPY app /bin/sh\n", "", 1),
 		"stubborn": base + "ENV STUBBORN=1\n",
 		"loopback": base + "ENV LISTEN=127.0.0.1:8080\n",
@@ -415,6 +416,48 @@ func TestRefusesABrokenBaseline(t *testing.T) {
 	if _, ok := errors.AsType[*compare.BaselineError](err); !ok {
 		t.Errorf("err = %v", err)
 	}
+}
+
+func TestMissingReadyCommandBlamesNoImage(t *testing.T) {
+	options := compareOptions("base", "noshell")
+	options.Ready = []string{"/bin/sh", "-c", "/app ok"}
+
+	for range 2 {
+		report, err := runMomus(t, options)
+		if err == nil || !strings.Contains(err.Error(), "the -ready command is not in "+imageRef("noshell")) {
+			t.Errorf("err = %v\n%+v", err, report.Checks)
+		}
+
+		if _, ok := errors.AsType[*compare.BaselineError](err); ok {
+			t.Errorf("the image is blamed: %v", err)
+		}
+
+		options.Old, options.New = options.New, options.Old
+	}
+}
+
+func TestVolumesComeFromTheNewImageWhenTheOldHasNone(t *testing.T) {
+	checkBreaks(t, compareOptions("novolume", "uid"), []string{oldData}, "permission denied")
+
+	report, err := runMomus(t, compareOptions("novolume", "base"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+}
+
+func TestRefusesToReadWithoutAVolume(t *testing.T) {
+	options := compareOptions("novolume", "novolume")
+
+	if _, err := runMomus(t, options); err == nil || !strings.Contains(err.Error(), "-v") {
+		t.Errorf("err = %v, want advice to use -v", err)
+	}
+
+	options.Volumes = []string{"/data"}
+	checkBreaks(t, options, nil, "")
 }
 
 func TestCommandReplacesTheCommandOfBothImagesInEveryRun(t *testing.T) {

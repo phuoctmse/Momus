@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -131,8 +132,8 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
-	if len(r.options.Volumes) == 0 {
-		r.options.Volumes = documentedVolumes(oldImage)
+	if err = r.chooseVolumes(oldImage, newImage); err != nil {
+		return nil, err
 	}
 
 	if r.runID, err = newRunID(); err != nil {
@@ -176,6 +177,26 @@ func (r *runner) image(ctx context.Context, ref string) (engine.Image, error) {
 	}
 
 	return image, err
+}
+
+func (r *runner) chooseVolumes(oldImage, newImage engine.Image) error {
+	if len(r.options.Volumes) == 0 {
+		r.options.Volumes = documentedVolumes(oldImage)
+	}
+
+	if len(r.options.Volumes) == 0 {
+		r.options.Volumes = documentedVolumes(newImage)
+
+		if len(r.options.Volumes) > 0 {
+			r.logf("the old image has no VOLUME; using the new image's: %s", strings.Join(r.options.Volumes, ", "))
+		}
+	}
+
+	if len(r.options.Volumes) == 0 && len(r.options.Read) > 0 {
+		return errors.New("-write and -read need a volume, and neither image has a VOLUME; name one with -v")
+	}
+
+	return nil
 }
 
 func documentedVolumes(image engine.Image) []string {
