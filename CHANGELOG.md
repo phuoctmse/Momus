@@ -20,6 +20,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `momus clean` removes containers and volumes left by interrupted runs.
 - `momus.exe` reaches Docker on Windows through its named pipe, by default
   `npipe:////./pipe/docker_engine`. It skips the `ports` check.
+- Releases have a zip file with `momus.exe` for Windows on amd64.
 - Exit codes: 0 nothing broke, 1 something broke, 2 could not compare.
 - Containers have no network by default.
 - Environment values are masked in what momus prints.
