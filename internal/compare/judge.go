@@ -146,11 +146,12 @@ func judgeKeptData(oldFacts, newFacts Facts) Check {
 	case !newFacts.keepsData():
 		return checkf(checkRecreate, Break,
 			"DATA LOST: it was readable, then gone once the container was recreated (%s)", said(newFacts.ReadAgain))
-	case newFacts.Read.Output == oldFacts.Read.Output:
+	case newFacts.Read.showsSameAs(oldFacts.Read):
 		return checkf(checkRecreate, OK, "data survives in both")
-	case newFacts.Read.Output == "":
-		return checkf(checkRecreate, Break, "the -read command prints nothing on the new image, but %s on the old one",
-			said(oldFacts.Read))
+	case newFacts.Read.showsNothing(oldFacts.Read):
+		return checkf(checkRecreate, Break,
+			"the -read command prints no data on the new image (%s), but %s on the old one",
+			said(newFacts.Read), said(oldFacts.Read))
 	default:
 		return checkf(checkRecreate, Note,
 			"each keeps what it shows, but the -read command prints %s on the old image and %s on the new one",
@@ -173,9 +174,12 @@ func judgeOldData(oldFacts Facts, result upgrade) Check {
 		return checkf(checkOldData, Skip, "the -read command is not in the new image; use one that both images have")
 	case !oldFacts.keepsData():
 		return checkf(checkOldData, Skip, "the old image does not read the same from its own data either")
-	case !result.read.OK || result.read.Output != oldFacts.Read.Output:
+	case !result.read.OK || !result.read.showsSameAs(oldFacts.Read):
 		return checkf(checkOldData, Break,
 			"the new image starts but does not see data written by the old one (%s)", said(result.read))
+	case result.read.Stderr != "" && result.read.Stderr != oldFacts.Read.Stderr:
+		return checkf(checkOldData, Note, "the new image reads data written by the old one, but also prints: %s",
+			firstLine(result.read.Stderr))
 	default:
 		return checkf(checkOldData, OK, "the new image reads data written by the old one")
 	}
@@ -248,6 +252,10 @@ func judgeShutdown(oldFacts, newFacts Facts, options Options) Check {
 }
 
 func said(probe Probe) string {
+	if line := firstLine(probe.Stdout); probe.OK && line != "" {
+		return line
+	}
+
 	if line := firstLine(probe.Output); line != "" {
 		return line
 	}

@@ -46,6 +46,10 @@ func run(ctx context.Context, name string, args []string) error {
 			return err
 		}
 
+		if os.Getenv("WARN") != "" {
+			fmt.Fprintln(os.Stderr, "this value is old")
+		}
+
 		fmt.Fprintln(os.Stdout, string(value))
 
 		return nil

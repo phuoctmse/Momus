@@ -40,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   break of the new image or a failed baseline, instead of an unexplained error.
 - `recreate` is no longer ok when `-read` prints nothing on the new image (a
   break) or something else than on the old one (a note).
+- Data that `-read` prints together with a warning on standard error no longer
+  counts as lost. `old data` shows a new warning as a note.
 - `data placement` no longer says that both images write to a volume that the old
   image did not use.
 - `shutdown` says so when only the old image ignores the stop signal.

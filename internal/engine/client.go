@@ -26,6 +26,7 @@ const (
 	outputLimit      = 64 << 10
 	frameHeaderSize  = 8
 	frameLengthStart = 4
+	stderrStream     = 2
 )
 
 const (
@@ -299,6 +300,7 @@ func (c *Client) Tally(ctx context.Context, id, path string) (Tally, error) {
 type ExecResult struct {
 	Code           int
 	Output         string
+	Stdout, Stderr string
 	CommandMissing bool
 }
 
@@ -325,7 +327,7 @@ func (c *Client) Exec(ctx context.Context, id string, argv []string) (ExecResult
 		return ExecResult{}, err
 	}
 
-	output, err := joinStreams(res.Body)
+	printed, err := readStreams(res.Body)
 	res.Body.Close()
 
 	if err != nil {
@@ -337,7 +339,12 @@ func (c *Client) Exec(ctx context.Context, id string, argv []string) (ExecResult
 		return ExecResult{}, err
 	}
 
-	result := ExecResult{Code: state.ExitCode, Output: strings.TrimSpace(output)}
+	result := ExecResult{
+		Code:   state.ExitCode,
+		Output: strings.TrimSpace(printed.all),
+		Stdout: strings.TrimSpace(printed.stdout),
+		Stderr: strings.TrimSpace(printed.stderr),
+	}
 	couldNotRun := result.Code == exitCannotRun || result.Code == exitNotFound
 	result.CommandMissing = couldNotRun && saysCommandMissing(result.Output)
 
@@ -358,31 +365,45 @@ func (c *Client) Logs(ctx context.Context, id string, tail int) (string, error) 
 	}
 	defer res.Body.Close()
 
-	return joinStreams(res.Body)
+	printed, err := readStreams(res.Body)
+
+	return printed.all, err
 }
 
-func joinStreams(multiplexed io.Reader) (string, error) {
-	var (
-		joined bytes.Buffer
-		header [frameHeaderSize]byte
-	)
+type streams struct{ all, stdout, stderr string }
+
+func readStreams(multiplexed io.Reader) (streams, error) {
+	var joined, stdout, stderr bytes.Buffer
+
+	err := splitStreams(multiplexed, &joined, &stdout, &stderr)
+
+	return streams{joined.String(), stdout.String(), stderr.String()}, err
+}
+
+func splitStreams(multiplexed io.Reader, joined, stdout, stderr *bytes.Buffer) error {
+	var header [frameHeaderSize]byte
 
 	for {
 		if _, err := io.ReadFull(multiplexed, header[:]); errors.Is(err, io.EOF) {
-			return joined.String(), nil
+			return nil
 		} else if err != nil {
-			return joined.String(), err
+			return err
+		}
+
+		own := stdout
+		if header[0] == stderrStream {
+			own = stderr
 		}
 
 		length := int64(binary.BigEndian.Uint32(header[frameLengthStart:]))
 		kept := min(length, max(0, int64(outputLimit-joined.Len())))
 
-		if _, err := io.CopyN(&joined, multiplexed, kept); err != nil {
-			return joined.String(), err
+		if _, err := io.CopyN(io.MultiWriter(joined, own), multiplexed, kept); err != nil {
+			return err
 		}
 
 		if _, err := io.CopyN(io.Discard, multiplexed, length-kept); err != nil {
-			return joined.String(), err
+			return err
 		}
 	}
 }

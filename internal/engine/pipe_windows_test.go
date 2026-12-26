@@ -255,7 +255,7 @@ func TestExecOverAPipe(t *testing.T) {
 			}))
 
 			result, err := connect(t).Exec(t.Context(), "box", []string{"check"})
-			if want := (ExecResult{Code: 3, Output: output}); err != nil || result != want {
+			if want := (ExecResult{Code: 3, Output: output, Stdout: output}); err != nil || result != want {
 				t.Errorf("got %+v, %v; want %+v", result, err, want)
 			}
 		})

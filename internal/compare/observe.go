@@ -19,7 +19,19 @@ const (
 
 type Probe struct {
 	Ran, OK, CommandMissing bool
-	Output                  string
+	Output, Stdout, Stderr  string
+}
+
+func (p Probe) showsSameAs(first Probe) bool {
+	if first.Stdout == "" {
+		return p.Output == first.Output
+	}
+
+	return p.Stdout == first.Stdout
+}
+
+func (p Probe) showsNothing(first Probe) bool {
+	return p.Output == "" || (p.Stdout == "" && first.Stdout != "")
 }
 
 type Facts struct {
@@ -53,7 +65,7 @@ func (f Facts) volumeFiles() int {
 }
 
 func (f Facts) keepsData() bool {
-	return f.ReadAgain.OK && f.ReadAgain.Output == f.Read.Output
+	return f.ReadAgain.OK && f.ReadAgain.showsSameAs(f.Read)
 }
 
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
@@ -334,7 +346,8 @@ func (r *runner) probe(ctx context.Context, id string, argv []string) (Probe, er
 	}
 
 	return Probe{
-		Ran: true, OK: result.Code == 0, CommandMissing: result.CommandMissing, Output: result.Output,
+		Ran: true, OK: result.Code == 0, CommandMissing: result.CommandMissing,
+		Output: result.Output, Stdout: result.Stdout, Stderr: result.Stderr,
 	}, nil
 }
 

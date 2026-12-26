@@ -107,13 +107,17 @@ code cannot show.
 - Any other error still stops the run. Status 409, for example, means that the
   container has stopped, and that must not be hidden.
 
-## Recreate
+## Data that -read prints
 
 - The new image is compared with itself and with the old one. An image that never
   stored the data shows the same nothing twice, so its own two answers prove
   nothing.
 - Nothing where the old image shows data is a break. Another answer is only a
   note: `-read` may print something that differs in every volume, such as an ID.
+- Only standard output is compared. A new image often reads the data and warns
+  about it on standard error, as PostgreSQL does when the C library changed. That
+  is worth a note, not a break. A command that prints its answer on standard error
+  alone is compared by that.
 - If the old image prints nothing either, the exit code of `-read` is all there is
   to compare.
 

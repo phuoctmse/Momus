@@ -5,8 +5,8 @@ import "testing"
 func TestJudgeOldData(t *testing.T) {
 	t.Parallel()
 
-	same := Probe{Ran: true, OK: true, Output: "42"}
-	other := Probe{Ran: true, OK: true, Output: "43"}
+	same := Probe{Ran: true, OK: true, Output: "42", Stdout: "42"}
+	other := Probe{Ran: true, OK: true, Output: "43", Stdout: "43"}
 	keeps := Facts{Restarted: true, Read: same, ReadAgain: same}
 	forgets := Facts{Restarted: true, Read: same, ReadAgain: other}
 

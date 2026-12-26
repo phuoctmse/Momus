@@ -137,13 +137,14 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Sixteen small images built `FROM scratch`: nine broken in one way each,
-  three that break only under a limit, two for `-command`, two that behave alike
-  and must raise nothing (`e2e/`).
+- Seventeen small images built `FROM scratch`: nine broken in one way each,
+  three that break only under a limit, two for `-command`, one that only warns,
+  two that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
-
-It has not yet been run on images pulled from a registry.
+- Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on
+  Alpine and 17, PostgreSQL 17 to 18, Redis 7 to 7 and Valkey 8, and nginx to
+  nginx-unprivileged.
 
 ## Tests
 

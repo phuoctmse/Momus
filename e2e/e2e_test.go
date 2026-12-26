@@ -64,6 +64,7 @@ func dockerfiles() map[string]string {
 		"root":     base + "USER 0\n",
 		"hungry":   base + "ENV HUNGRY=1\n",
 		"fragile":  base + "ENV FRAGILE=1\n",
+		"warns":    base + "ENV WARN=1\n",
 		"rebuilt":  base + "LABEL rebuilt=1\nENV UNRELATED=1\n",
 		"wrongcmd": base + "CMD [\"/app\",\"wrong\"]\n",
 		"entry":    base + "ENTRYPOINT [\"/app\"]\nCMD [\"serve\"]\n",
@@ -245,6 +246,17 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 				t.Errorf("same behaviour, but not every check is ok: %+v", report.Checks)
 			}
 		})
+	}
+}
+
+func TestWarningWhileReadingIsOnlyANote(t *testing.T) {
+	report, err := runMomus(t, compareOptions("base", "warns"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if breaks, _ := breaksIn(report); len(breaks) > 0 || report.Count(compare.Note) != 1 {
+		t.Errorf("want one note and no break: %+v", report.Checks)
 	}
 }
 

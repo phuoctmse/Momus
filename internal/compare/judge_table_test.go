@@ -23,7 +23,15 @@ type judgeCase struct {
 }
 
 func answered(output string) Probe {
-	return Probe{Ran: true, OK: true, Output: output}
+	return Probe{Ran: true, OK: true, Output: output, Stdout: output}
+}
+
+func answeredWithWarning(output, warning string) Probe {
+	return Probe{Ran: true, OK: true, Output: warning + "\n" + output, Stdout: output, Stderr: warning}
+}
+
+func onlyWarned(warning string) Probe {
+	return Probe{Ran: true, OK: true, Output: warning, Stderr: warning}
 }
 
 func failed(output string) Probe {
@@ -295,7 +303,13 @@ func TestJudgeKeptData(t *testing.T) {
 		}, Break, "(no output)"},
 		{"the new image never shows the data", func(seen *situation) {
 			seen.newFacts.Read, seen.newFacts.ReadAgain = answered(""), answered("")
-		}, Break, "the -read command prints nothing on the new image, but 42 on the old one"},
+		}, Break, "the -read command prints no data on the new image (no output), but 42 on the old one"},
+		{"the new image only warns", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = onlyWarned("no such key"), onlyWarned("no such key")
+		}, Break, "prints no data on the new image (no such key), but 42 on the old one"},
+		{"a warning appears after the restart", func(seen *situation) {
+			seen.newFacts.ReadAgain = answeredWithWarning("42", "recovered")
+		}, OK, "data survives in both"},
 		{"the new image shows something else", func(seen *situation) {
 			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("0\nrows"), answered("0\nrows")
 		}, Note, "each keeps what it shows, but the -read command prints 42 on the old image and 0 on the new one"},
@@ -331,6 +345,24 @@ func TestJudgeDataFromTheOldImage(t *testing.T) {
 		}, Break, "does not see data written by the old one (42)"},
 		{"the new image reads something else", func(seen *situation) {
 			seen.result.read = answered("0\nrows")
+		}, Break, "does not see data written by the old one (0)"},
+		{"the new image reads the same and warns", func(seen *situation) {
+			seen.result.read = answeredWithWarning("42", "collation changed\nHINT")
+		}, Note, "the new image reads data written by the old one, but also prints: collation changed"},
+		{"both images warn", func(seen *situation) {
+			seen.oldFacts.Read = answeredWithWarning("42", "deprecated")
+			seen.oldFacts.ReadAgain = seen.oldFacts.Read
+			seen.result.read = answeredWithWarning("42", "deprecated")
+		}, OK, "the new image reads data written by the old one"},
+		{"the new image warns and reads something else", func(seen *situation) {
+			seen.result.read = answeredWithWarning("0", "collation changed")
+		}, Break, "does not see data written by the old one (0)"},
+		{"the new image only warns", func(seen *situation) {
+			seen.result.read = onlyWarned("no such key")
+		}, Break, "does not see data written by the old one (no such key)"},
+		{"the old image answers on standard error, the new one differs", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("42"), onlyWarned("42")
+			seen.result.read = onlyWarned("0")
 		}, Break, "does not see data written by the old one (0)"},
 		{"the new image reads nothing", func(seen *situation) {
 			seen.result.read = answered("")
