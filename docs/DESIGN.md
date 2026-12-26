@@ -182,15 +182,22 @@ code cannot show.
 - White space at both ends of a line does not count. The Docker client already
   trims the whole answer, so an indented line loses its indent when it comes first.
   When nothing but this white space differs, the note says that instead.
+- The accepted limit of that: in a nested answer, such as YAML, the indent has a
+  meaning. When only the indent of a key changed, so that `a:`, `  b: 1`, `  c: 2`
+  becomes `a:`, `  b: 1`, `c: 2`, a real fault is only a note.
 - Empty lines do count, because an empty value may be one. An empty line at either
   end of the answer is trimmed, so moving it there or away is still a break.
 - On the old data, a line that is missing or a line too many is a break. The report
   names a line that is missing, because the first line of the answer rarely shows
-  what is wrong.
-- The accepted limit: a real fault is only a note when the order itself has a
-  meaning, as in a queue or after `ORDER BY`. The same goes for a key and its value
-  on different lines: `a`, `1`, `b`, `2` that becomes `a`, `2`, `b`, `1` has the same
-  lines. A `-read` that prints the key and its value on one line avoids that.
+  what is wrong. When the old image printed nothing, any output is a break too.
+- The client keeps 64 KiB of an answer, and the rest is cut off before the lines are
+  compared. So for a longer answer, another order can still be a break. It then
+  names a line that may only be cut off. A `-read` that prints less avoids that.
+- The accepted limit of ignoring the order: a real fault is only a note when the
+  order itself has a meaning, as in a queue or after `ORDER BY`. The same goes for a
+  key and its value on different lines: `a`, `1`, `b`, `2` that becomes `a`, `2`, `b`,
+  `1` has the same lines. A `-read` that prints the key and its value on one line
+  avoids that.
 
 ## Shutdown
 

@@ -34,6 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   said that the new image does not see the data, and `recreate` said that data was
   lost when the new image changed the order after a restart. An old image that
   changes its own order no longer makes both checks a skip.
+- Lines of `-read` that differ only in the white space at their ends, such as the
+  indent, are a note too, not a break.
 - When the new image does not read the old data, `old data` names a line that is
   missing, or one that is too many. It showed only the first line of the new answer.
 

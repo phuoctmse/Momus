@@ -245,6 +245,10 @@ func judgeReadingOldData(oldFacts Facts, result upgrade) Check {
 
 func judgeOtherLines(oldRead, newRead Probe) Check {
 	oldLines, newLines := oldRead.linesLike(oldRead), newRead.linesLike(oldRead)
+	if len(oldLines) == 0 {
+		return checkf(checkOldData, Break, "on data written by the old image, "+
+			"the -read command prints %s on the new image, but nothing on the old one", said(newRead))
+	}
 
 	missing := withoutEach(oldLines, newLines)
 	if len(missing) == 0 {
