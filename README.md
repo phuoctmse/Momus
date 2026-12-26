@@ -81,9 +81,9 @@ example, the old image itself does not start).
 
 | Check | Breaks when | Needs |
 | --- | --- | --- |
-| start | the new image exits or never becomes ready | |
+| start | the new image exits, also while it is being checked, or never becomes ready | |
 | data placement | the old image writes to the volume, the new one does not | a volume |
-| recreate | data is gone once the container is recreated | `-write`, `-read` |
+| recreate | data is gone once the container is recreated, or never shows | `-write`, `-read` |
 | old data | the new image cannot start on, or read, the old image's data | `-read` to be sure |
 | health command | your Compose health command fails on the new image | `-health` |
 | ports | a port that was reachable is closed or loopback-only | Docker on the same machine |
@@ -137,13 +137,14 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Fifteen small images built `FROM scratch`: eight broken in one way each,
-  three that break only under a limit, two for `-command`, two that behave alike
-  and must raise nothing (`e2e/`).
+- Seventeen small images built `FROM scratch`: nine broken in one way each,
+  three that break only under a limit, two for `-command`, one that only warns,
+  two that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
-
-It has not yet been run on images pulled from a registry.
+- Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on
+  Alpine and 17, PostgreSQL 17 to 18, Redis 7 to 7 and Valkey 8, and nginx to
+  nginx-unprivileged.
 
 ## Tests
 

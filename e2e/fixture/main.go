@@ -13,11 +13,13 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 )
 
 const (
 	ownerOnly    = 0o600
 	hungryMemory = 128 << 20
+	pollInterval = 10 * time.Millisecond
 )
 
 func main() {
@@ -42,6 +44,10 @@ func run(ctx context.Context, name string, args []string) error {
 		value, err := os.ReadFile(stored)
 		if err != nil {
 			return err
+		}
+
+		if os.Getenv("WARN") != "" {
+			fmt.Fprintln(os.Stderr, "this value is old")
 		}
 
 		fmt.Fprintln(os.Stdout, string(value))
@@ -90,6 +96,16 @@ func writeOutsideData() error {
 	return os.WriteFile(file, nil, ownerOnly)
 }
 
+func failOnceStored(file string) error {
+	for {
+		if _, err := os.Stat(file); err == nil {
+			return errors.New("cannot keep the value")
+		}
+
+		time.Sleep(pollInterval)
+	}
+}
+
 func serve(ctx context.Context, folder string) error {
 	if os.Getenv("CRASH") != "" {
 		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
@@ -110,6 +126,10 @@ func serve(ctx context.Context, folder string) error {
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", os.Getenv("LISTEN"))
 	if err != nil {
 		return err
+	}
+
+	if os.Getenv("FRAGILE") != "" {
+		return failOnceStored(filepath.Join(folder, "value"))
 	}
 
 	stop := make(chan os.Signal, 1)
