@@ -115,6 +115,11 @@ type runner struct {
 	logf    func(string, ...any)
 }
 
+const (
+	oldSide = "old"
+	newSide = "new"
+)
+
 type subject struct {
 	side, image, architecture string
 	config                    engine.ImageConfig
@@ -140,8 +145,8 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
-	oldSubject := subject{"old", r.options.Old, oldImage.Architecture, oldImage.Config, map[string]string{}}
-	newSubject := subject{"new", r.options.New, newImage.Architecture, newImage.Config, map[string]string{}}
+	oldSubject := subject{oldSide, r.options.Old, oldImage.Architecture, oldImage.Config, map[string]string{}}
+	newSubject := subject{newSide, r.options.New, newImage.Architecture, newImage.Config, map[string]string{}}
 
 	defer r.removeVolumes(ctx, oldSubject.volumes, newSubject.volumes)
 
@@ -292,6 +297,9 @@ type upgrade struct {
 	ran        bool
 	startError string
 	read       Probe
+	write      Probe
+	ending     Ending
+	files      map[string]engine.File
 }
 
 func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upgrade, error) {
@@ -307,16 +315,30 @@ func (r *runner) upgrade(ctx context.Context, oldVolumes map[string]string) (upg
 		return result, err
 	}
 
-	if result.startError, err = r.startUntilReady(ctx, id); err != nil || result.startError != "" {
+	start, err := r.startUntilReady(ctx, id)
+	if result.startError = start.failure; err != nil || start.failure != "" {
 		return result, err
 	}
 
 	result.read, err = r.probe(ctx, id, r.options.Read)
+	if err == nil {
+		result.write, err = r.probe(ctx, id, r.options.Write)
+	}
 
 	running, err := r.inspectAfter(ctx, id, err)
 	if err == nil && !running.State.Running {
 		result.startError = r.exitedAfterReady(ctx, running)
 	}
+
+	if err != nil || result.startError != "" {
+		return result, err
+	}
+
+	if result.ending, err = r.stop(ctx, id); err != nil {
+		return result, err
+	}
+
+	result.files, err = r.volumeFiles(ctx, id, running.Mounts)
 
 	return result, err
 }

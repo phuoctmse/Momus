@@ -32,7 +32,7 @@ func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
 	if !newFacts.Started {
 		checks := []Check{
 			checkf(checkStart, Break, "the new image %s", newFacts.StartError),
-			judgeOldData(oldFacts, result),
+			judgeOldData(oldFacts, newFacts, result, options),
 		}
 
 		for _, name := range []string{
@@ -48,7 +48,7 @@ func judge(oldFacts, newFacts Facts, result upgrade, options Options) []Check {
 		checkf(checkStart, OK, "both start"),
 		judgePlacement(oldFacts, newFacts, options.Volumes),
 		judgeRecreate(oldFacts, newFacts, options.Volumes),
-		judgeOldData(oldFacts, result),
+		judgeOldData(oldFacts, newFacts, result, options),
 		judgeHealth(oldFacts, newFacts),
 		judgePorts(oldFacts, newFacts),
 		judgeUser(oldFacts, newFacts),
@@ -111,8 +111,12 @@ func newPlaces(oldStrays, newStrays []Stray) []string {
 		}
 	}
 
+	return shorten(places)
+}
+
+func shorten(places []string) []string {
 	if hidden := len(places) - maxListedPlaces; hidden > 0 {
-		places = append(places[:maxListedPlaces], fmt.Sprintf("%d more", hidden))
+		return append(places[:maxListedPlaces], fmt.Sprintf("%d more", hidden))
 	}
 
 	return places
@@ -163,7 +167,32 @@ func judgeKeptData(oldFacts, newFacts Facts) Check {
 	}
 }
 
-func judgeOldData(oldFacts Facts, result upgrade) Check {
+func judgeOldData(oldFacts, newFacts Facts, result upgrade, options Options) Check {
+	check := judgeReadingOldData(oldFacts, result)
+	if check.Status == Break || !result.ran || !oldFacts.Restarted {
+		return check
+	}
+
+	places := unwritable(newFacts, result.files)
+
+	switch {
+	case len(places) > 0:
+		return checkf(checkOldData, Break, "the new image runs as uid %s and cannot write to %s, left by the old one",
+			strings.Join(newFacts.UIDs, ","), strings.Join(places, ", "))
+	case newFacts.WriteAgain.OK && !result.write.OK:
+		return checkf(checkOldData, Break,
+			"the -write command fails on data written by the old image, but not on the new image's own data: %s",
+			said(result.write))
+	case check.Status != Skip && result.ending.Killed && !newFacts.Killed:
+		return checkf(checkOldData, Note,
+			"the new image reads data written by the old one, but did not stop on it and was killed after %s; "+
+				"on its own data it stops in %.1fs", options.StopGrace, newFacts.StopTime.Seconds())
+	default:
+		return check
+	}
+}
+
+func judgeReadingOldData(oldFacts Facts, result upgrade) Check {
 	switch {
 	case !result.ran:
 		return checkf(checkOldData, Skip, "the old image left no data to try")
