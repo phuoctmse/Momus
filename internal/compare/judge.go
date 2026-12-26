@@ -83,6 +83,10 @@ func judgePlacement(oldFacts, newFacts Facts, volumes []string) Check {
 		return checkf(checkPlacement, Break, "%s", strings.Join(lost, "; "))
 	case elsewhere != "":
 		return checkf(checkPlacement, Note, "the new image also writes outside the volumes: %s", elsewhere)
+	case len(unused) == len(volumes) && len(oldFacts.Strays) > 0:
+		return checkf(checkPlacement, Skip,
+			"the old image wrote nothing to %s, but to %s; name the right folder with -v, or add -write",
+			strings.Join(unused, ", "), strings.Join(newPlaces(nil, oldFacts.Strays), ", "))
 	case len(unused) == len(volumes):
 		return checkf(checkPlacement, Skip, "the old image wrote nothing to %s; add -write", strings.Join(unused, ", "))
 	case len(unused) > 0:

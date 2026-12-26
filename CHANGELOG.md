@@ -16,6 +16,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   baseline.
 - When the old image has no `VOLUME`, momus uses the ones of the new image. The
   checks about data were skipped before, so a break could be missed.
+- `data placement` counts a volume that is mounted inside another one on its own.
+  Data that the new image put in an anonymous volume below the volume under test
+  was only a note, not a break. Data in a volume under test below an anonymous
+  one was noted as written outside.
+- When the old image wrote nothing to the volumes, `data placement` says where it
+  wrote instead.
 
 ## [0.1.0] - 2026-12-26
 

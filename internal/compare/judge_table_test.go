@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/phuoctmse/momus/internal/engine"
 )
 
 type situation struct {
@@ -42,8 +40,8 @@ func missing() Probe {
 	return Probe{Ran: true, CommandMissing: true, Output: "not found"}
 }
 
-func wrote(files int) engine.Tally {
-	return engine.Tally{Files: files, Bytes: 10}
+func wrote(files int) Tally {
+	return Tally{Files: files, Bytes: 10}
 }
 
 func healthyFacts() Facts {
@@ -54,7 +52,7 @@ func healthyFacts() Facts {
 		Health:    answered(""),
 		UIDs:      []string{"999"},
 		Ports:     []string{"80"},
-		Volumes:   map[string]engine.Tally{"/data": wrote(3)},
+		Volumes:   map[string]Tally{"/data": wrote(3)},
 		StopTime:  500 * time.Millisecond,
 		Restarted: true,
 		ReadAgain: answered("42"),
@@ -202,6 +200,10 @@ func TestJudgePlacement(t *testing.T) {
 			seen.options.Volumes = []string{"/data", "/more"}
 			seen.oldFacts.Volumes = nil
 		}, Skip, "the old image wrote nothing to /data, /more; add -write"},
+		{"the old image wrote only elsewhere", func(seen *situation) {
+			seen.oldFacts.Volumes = nil
+			seen.oldFacts.Strays = stray
+		}, Skip, "wrote nothing to /data, but to /var/db (2 files, 10 B); name the right folder with -v"},
 		{"unused volumes and data elsewhere", func(seen *situation) {
 			seen.oldFacts.Volumes = nil
 			seen.newFacts.Strays = stray

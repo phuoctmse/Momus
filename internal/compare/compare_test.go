@@ -120,7 +120,7 @@ func TestReachablePort(t *testing.T) {
 func TestGroup(t *testing.T) {
 	t.Parallel()
 
-	one := engine.Tally{Files: 1, Bytes: 10}
+	one := Tally{Files: 1, Bytes: 10}
 
 	got := group([]Stray{
 		{Path: "/d/a", Tally: one}, {Path: "/d/b", Tally: one}, {Path: "/x/y", Tally: one}, {Path: "/d/c", Tally: one},
