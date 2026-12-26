@@ -30,7 +30,8 @@ code cannot show.
 - The first container is removed before the second one starts, and again at the
   end. The second time is for runs that stop halfway, and does nothing otherwise.
 - Every resource has the label `io.github.phuoctmse.momus`. `momus clean` finds
-  what to remove by that label.
+  what to remove by that label, whatever its value. The value is the client's
+  `Owner`. momus always uses the same one, and only the end-to-end tests set it.
 
 ## Readiness
 
@@ -115,6 +116,18 @@ code cannot show.
   shell and runs the words of `sh -c "..."` as a command.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
+- Two test runs may use one Docker at the same time. Each picks a random owner,
+  uses it in its image tags and as the value of momus's label, and looks only
+  for leftovers with that value. The client sets the label itself, so it is also
+  on what an interrupted run created. Comparing lists from before and after
+  would blame one run for what the other creates.
+- The owner is kept in an environment variable of the test process, because
+  global variables are not allowed.
+- The owner is also a label at the top of each image. Without it, equal images
+  of two runs would be one image in Docker, and one run could remove it while
+  the other is building it.
+- The images are removed by name and with `--force`, which accepts names that
+  do not exist. So it also works when a build failed halfway.
 
 ## Comment check
 

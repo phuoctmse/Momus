@@ -21,6 +21,7 @@ import (
 const Label = "io.github.phuoctmse.momus"
 
 const (
+	defaultOwner     = "1"
 	defaultSocket    = "/var/run/docker.sock"
 	baseURL          = "http://docker" //nolint:revive
 	errorBodyLimit   = 64 << 10
@@ -35,6 +36,7 @@ const (
 )
 
 type Client struct {
+	Owner      string
 	http       *http.Client
 	apiVersion string
 }
@@ -64,7 +66,7 @@ func New(ctx context.Context) (*Client, error) {
 		return nil, err
 	}
 
-	client := &Client{http: &http.Client{Transport: &http.Transport{
+	client := &Client{Owner: defaultOwner, http: &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
@@ -131,7 +133,7 @@ func (c *Client) Image(ctx context.Context, ref string) (Image, error) {
 
 func (c *Client) CreateVolume(ctx context.Context, name string) error {
 	return c.call(ctx, http.MethodPost, "/volumes/create", nil,
-		map[string]any{"Name": name, "Labels": map[string]string{Label: "1"}}, nil)
+		map[string]any{"Name": name, "Labels": c.labels()}, nil)
 }
 
 func (c *Client) RemoveVolume(ctx context.Context, name string) error {
@@ -159,7 +161,7 @@ func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
 
 	body := map[string]any{
 		"Image": spec.Image, "Env": spec.Env, "User": spec.User,
-		"Labels":     map[string]string{Label: "1"},
+		"Labels":     c.labels(),
 		"HostConfig": map[string]any{"NetworkMode": spec.Network, "Mounts": spec.Mounts},
 	}
 	err := c.call(ctx, http.MethodPost, "/containers/create", url.Values{"name": {spec.Name}}, body, &container)
@@ -427,6 +429,8 @@ func (c *Client) Clean(ctx context.Context) (int, error) {
 
 	return removed, nil
 }
+
+func (c *Client) labels() map[string]string { return map[string]string{Label: c.Owner} }
 
 func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	res, err := c.do(ctx, method, path, query, body)

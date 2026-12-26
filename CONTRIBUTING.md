@@ -35,8 +35,14 @@ go test -tags e2e -count=1 ./e2e
 ```
 
 The first two need no Docker. The unit tests also fail when code has a comment. The last one needs Docker and no registry. It
-fails if any container or volume with momus's label exists, so do not run it
-while momus or another test run is using the same Docker.
+builds its own images, removes them at the end, and fails if it leaves a
+container or volume behind. It ignores what momus or another test run creates on
+the same Docker. Do not run `momus clean` meanwhile: it also removes what a
+running test uses.
+
+A test run that was killed leaves its images behind. When no other test run is
+active, remove them with
+`docker image prune --all --filter label=momus-fixture`.
 
 The `ports` check reads the host's `/proc`. It is skipped when Docker runs in
 another machine or VM, as Docker Desktop does, and the end-to-end cases that
