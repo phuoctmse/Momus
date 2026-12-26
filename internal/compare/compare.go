@@ -115,9 +115,9 @@ type runner struct {
 }
 
 type subject struct {
-	side, image string
-	config      engine.ImageConfig
-	volumes     map[string]string
+	side, image, architecture string
+	config                    engine.ImageConfig
+	volumes                   map[string]string
 }
 
 func (r *runner) compare(ctx context.Context) ([]Check, error) {
@@ -139,8 +139,8 @@ func (r *runner) compare(ctx context.Context) ([]Check, error) {
 		return nil, err
 	}
 
-	oldSubject := subject{"old", r.options.Old, oldImage.Config, map[string]string{}}
-	newSubject := subject{"new", r.options.New, newImage.Config, map[string]string{}}
+	oldSubject := subject{"old", r.options.Old, oldImage.Architecture, oldImage.Config, map[string]string{}}
+	newSubject := subject{"new", r.options.New, newImage.Architecture, newImage.Config, map[string]string{}}
 
 	defer r.removeVolumes(ctx, oldSubject.volumes, newSubject.volumes)
 

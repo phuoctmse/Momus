@@ -71,6 +71,12 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/shellcheck-$VERSION" >>"$GITHUB_PATH"
       - run: shellcheck --enable=all scripts/*.sh .githooks/*
+      - name: the committed socket readers match their source
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get -qq install -y binutils-aarch64-linux-gnu
+          scripts/sockets.sh
+          git diff --exit-code
       - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - name: PSScriptAnalyzer
         shell: pwsh
@@ -117,7 +123,11 @@ jobs:
       - run: go test ./...
 
   e2e:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

@@ -22,6 +22,8 @@ Compares how two container images behave. Read README.md first.
 - `input.go`: flags
 - `internal/engine/client.go`: Docker Engine API
 - `internal/engine/host.go`, `pipe_windows.go`: `DOCKER_HOST`, unix socket, named pipe
+- `internal/engine/sockets.go`, `sockets/`: the program that lists open ports;
+  after a change to a `.s` file run `scripts/sockets.sh`
 - `internal/compare/compare.go`: runs both images, volumes, the upgrade run
 - `internal/compare/observe.go`: runs one image, collects facts
 - `internal/compare/written.go`, `ports.go`: where data went, open ports
@@ -48,10 +50,9 @@ A new check needs one image that breaks it, and `base` and `rebuilt` must stay a
 
 ## On Windows
 
-`momus.exe` reaches Docker through its named pipe and skips `ports`.
-`go test ./...` runs natively and tests the pipe. The e2e tests run natively too,
-but those that expect `ports` to run fail. For every check, use `scripts/dev.ps1` with Go and Docker Desktop (Linux
-containers):
+`momus.exe` reaches Docker through its named pipe, and all tests run natively.
+Only there do they test the pipe. `scripts/dev.ps1` needs Go and Docker Desktop
+(Linux containers):
 
 - `scripts/dev.ps1 test`: vet and unit tests, no Docker
 - `scripts/dev.ps1 run [flags] OLD NEW`: momus, with its own flags and exit code
@@ -59,8 +60,7 @@ containers):
 
 If scripts are blocked, put `powershell -ExecutionPolicy Bypass -File` in front.
 
-`run` gives momus the Docker socket (the same as root on Docker's VM) and sight
-of every container's processes (`--pid=host`, `--cgroupns=host`, `SYS_PTRACE`),
-which the `ports` check needs. The images under test get none of this.
+`run` runs momus in a Linux container and gives it the Docker socket (the same as
+root on Docker's VM). The images under test do not get it.
 `e2e` uses a privileged container and mounts the source read-only. It removes
 tool images it had to pull; `docker pull` them first to keep them.
