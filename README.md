@@ -17,17 +17,29 @@ for each product.
 
 ## Example
 
-A PostgreSQL image that keeps its data in another folder looks healthy after the
-swap, then loses everything when the container is recreated:
+Two official MySQL images. The new one starts and looks healthy, but it refuses
+the data that the old one wrote:
 
 ```console
-$ momus -e POSTGRES_PASSWORD=... pg-sim:official pg-sim:hardened
+$ momus -e MYSQL_ROOT_PASSWORD=momus-only -ready 'mysqladmin ping -h 127.0.0.1' mysql:8.4 mysql:26.10
 
 ok     start           both start
-BREAK  data placement  the old image wrote 969 files to /var/lib/postgresql/data, the new one wrote none there; it wrote to /var/lib/postgresql/16/data (969 files, 38.4 MB) instead, which is deleted with the container
+ok     data placement  both write to /var/lib/mysql
 ...
-note   user            uid 999 became 70; files owned by the old uid may not be writable
+BREAK  old data        on data written by the old image, the new image exited with code 1; last log lines:
+                       ...
+                       2026-12-26T12:14:10.562586Z 1 [ERROR] [MY-014060] [Server] Invalid MySQL server upgrade: Cannot upgrade from 80413 to 261000. ...
+...
+ok     ports           both listen on 3306
+ok     user            both run as uid 999
+ok     shutdown        both stop on their own with exit code 0
+
+1 of 6 checks found a break. Not checked: 2. (33.3s)
 ```
+
+`...` marks what is cut here. Going through the version between them works:
+momus finds no break from `mysql:8.4` to `mysql:9.7`, nor from there to
+`mysql:26.10`.
 
 ## Install
 
@@ -145,6 +157,10 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on
   Alpine and 17, PostgreSQL 17 to 18, Redis 7 to 7 and Valkey 8, and nginx to
   nginx-unprivileged.
+- Docker Official Images in their newest releases of December 2026, on Docker
+  Desktop: PostgreSQL 17 and 18 to 19, MySQL 8.4 and 9.7 to 26.10, MySQL 26.10 to
+  MariaDB 13.1, MariaDB 11.8 to 13.1, MongoDB 8.0 and 8.3 to 9.0, Redis 7 to 8 and
+  back, RabbitMQ 3.13 and 4.2 to 4.4, InfluxDB 1.8 to 2.10, and nginx 1.30 to 1.31.
 
 ## Tests
 
