@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -27,8 +28,14 @@ type Stray struct {
 func (r *runner) findWrittenData(
 	ctx context.Context, id string, mounts []engine.ContainerMount, facts *Facts,
 ) error {
-	if err := r.tallyVolumes(ctx, id, mounts, facts); err != nil {
+	var err error
+
+	if facts.Files, err = r.volumeFiles(ctx, id, mounts); err != nil {
 		return err
+	}
+
+	for _, volume := range r.options.Volumes {
+		facts.Volumes[volume] = tallyBelow(volume, facts.Files, mounts)
 	}
 
 	strays, err := r.tallyStrays(ctx, id, mounts)
@@ -42,60 +49,65 @@ func (r *runner) findWrittenData(
 	return nil
 }
 
-func (r *runner) tallyVolumes(
-	ctx context.Context, id string, mounts []engine.ContainerMount, facts *Facts,
-) error {
+func (r *runner) volumeFiles(
+	ctx context.Context, id string, mounts []engine.ContainerMount,
+) (map[string]engine.File, error) {
+	files := map[string]engine.File{}
+
 	for _, volume := range r.options.Volumes {
-		tally, err := r.tally(ctx, id, volume, mounts)
+		found, err := r.filesIn(ctx, id, volume+"/.", mounts)
 		if err != nil {
-			return fmt.Errorf("reading volume %s: %w", volume, err)
+			return nil, fmt.Errorf("reading volume %s: %w", volume, err)
 		}
 
-		facts.Volumes[volume] = tally
+		maps.Copy(files, found)
 	}
 
-	return nil
+	return files, nil
 }
 
-func (r *runner) tally(
-	ctx context.Context, id, place string, mounts []engine.ContainerMount,
-) (Tally, error) {
-	source := place
-	if isMountPoint(place, mounts) {
-		source += "/."
-	}
-
+func (r *runner) filesIn(
+	ctx context.Context, id, source string, mounts []engine.ContainerMount,
+) (map[string]engine.File, error) {
 	files, err := r.docker.Files(ctx, id, source)
 
-	return tallyWithoutMounts(files, source, mountsBelow(place, mounts)), err
+	return withoutMounts(files, source, mountsBelow(source, mounts)), err
 }
 
-func tallyWithoutMounts(files []engine.File, source string, mounts []engine.ContainerMount) Tally {
-	var tally Tally
+func withoutMounts(files []engine.File, source string, mounts []engine.ContainerMount) map[string]engine.File {
+	found := map[string]engine.File{}
 
 	for _, file := range files {
-		if isMounted(path.Join(path.Dir(source), file.Name), mounts) {
-			continue
+		if name := path.Join(path.Dir(source), file.Name); !isMounted(name, mounts) {
+			found[name] = file
 		}
+	}
 
-		tally.Files++
-		tally.Bytes += file.Bytes
+	return found
+}
+
+func tallyBelow(place string, files map[string]engine.File, mounts []engine.ContainerMount) Tally {
+	var tally Tally
+
+	below := mountsBelow(place, mounts)
+
+	for name, file := range files {
+		if !file.Folder && isUnder(name, path.Clean(place)) && !isMounted(name, below) {
+			tally.Files++
+			tally.Bytes += file.Bytes
+		}
 	}
 
 	return tally
 }
 
-func isMountPoint(place string, mounts []engine.ContainerMount) bool {
-	return slices.ContainsFunc(mounts, func(mount engine.ContainerMount) bool {
-		return mount.Destination == path.Clean(place)
-	})
-}
-
 func mountsBelow(place string, mounts []engine.ContainerMount) []engine.ContainerMount {
 	var below []engine.ContainerMount
 
+	place = path.Clean(place)
+
 	for _, mount := range mounts {
-		if mount.Destination != path.Clean(place) && isUnder(mount.Destination, place) {
+		if mount.Destination != place && isUnder(mount.Destination, place) {
 			below = append(below, mount)
 		}
 	}
@@ -137,12 +149,12 @@ func (r *runner) appendStrays(
 	ctx context.Context, id string, strays []Stray, paths []string, mounts []engine.ContainerMount,
 ) ([]Stray, error) {
 	for _, place := range paths {
-		tally, err := r.tally(ctx, id, place, mounts)
+		files, err := r.filesIn(ctx, id, place, mounts)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", place, err)
 		}
 
-		if tally.Files > 0 {
+		if tally := tallyBelow(place, files, mounts); tally.Files > 0 {
 			strays = append(strays, Stray{Tally: tally, Path: place})
 		}
 	}
