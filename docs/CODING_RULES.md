@@ -132,7 +132,7 @@ Exclusions by path, in `.golangci.yml`:
 | Path | Linter | Why |
 | --- | --- | --- |
 | `e2e/` | paralleltest | The tests share one Docker and check that nothing is left behind. |
-| `e2e/fixture/` | gosec G204, G304, G702, G703 | The fixture runs the command and writes the file that its test names. |
+| `e2e/fixture/` | gosec G204, G302, G304, G306, G702, G703 | The fixture runs the command and writes the file that its test names, sometimes open to all. |
 | tests | gosec G204 | The tests build their own commands. |
 | `_windows_test.go` files | gosec G103 | The tests make a pipe server with Windows calls, which take pointers. |
 | tests | goconst | Repeated input is easier to read in a test table. |

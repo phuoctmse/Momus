@@ -53,8 +53,13 @@ func dockerfiles() map[string]string {
 	nested := strings.Replace(base,
 		"VOLUME /data\n", "COPY --chown=1000:1000 empty /data/deep\nENV DATA=/data/deep\nVOLUME /data/deep\n", 1)
 
+	withoutShell := strings.Replace(ownedByOther, "COPY app /bin/sh\n", "", 1)
+
 	return map[string]string{
 		"base":     base,
+		"shared":   base + "ENV SHARED=1\n",
+		"open":     base + "ENV SHARED=1 OPEN=1\n",
+		"reader":   withoutShell + "ENV SHARED=1\nUSER 2000\n",
 		"nested":   nested,
 		"around":   nested + "VOLUME /data\n",
 		"moved":    withoutVolume + "ENV DATA=/other\n",
@@ -254,6 +259,20 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFindsOldDataThatCanOnlyBeRead(t *testing.T) {
+	options := compareOptions("shared", "reader")
+	options.Health = nil
+	checkBreaks(t, options, []string{oldData}, "runs as uid 2000 and cannot write to /data (uid 1000, mode 0755)")
+
+	options.Old = imageRef("open")
+	checkBreaks(t, options, []string{oldData}, "the -write command fails")
+
+	options.Old, options.Write, options.Read = imageRef("shared"), nil, nil
+	checkBreaks(t, options, []string{oldData}, "/data (uid 1000, mode 0755)")
+
+	checkBreaks(t, compareOptions("open", "open"), nil, "")
 }
 
 func TestVolumeInsideAnAnonymousOneIsAllOK(t *testing.T) {

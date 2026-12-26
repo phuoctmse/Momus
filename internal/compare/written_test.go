@@ -27,7 +27,8 @@ func TestTallyLeavesOutTheMountsBelow(t *testing.T) {
 		{"/data", "/data", []engine.File{{Name: "data/a", Bytes: 1}, {Name: "data/deep/b", Bytes: 2}}, Tally{1, 1}},
 		{"/etc/one", "/etc/one", []engine.File{{Name: "one", Bytes: 3}}, Tally{1, 3}},
 	} {
-		if got := tallyWithoutMounts(test.files, test.source, mountsBelow(test.place, mounts)); got != test.want {
+		found := withoutMounts(test.files, test.source, mountsBelow(test.place, mounts))
+		if got := tallyBelow(test.place, found, mounts); got != test.want {
 			t.Errorf("%s: tally of %v = %+v, want %+v", test.source, test.files, got, test.want)
 		}
 	}

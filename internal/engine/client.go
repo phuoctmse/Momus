@@ -189,10 +189,11 @@ type Health struct {
 }
 
 type ContainerState struct {
-	Running  bool    `json:"Running"`
-	ExitCode int     `json:"ExitCode"`
-	Error    string  `json:"Error"`
-	Health   *Health `json:"Health"`
+	Running   bool      `json:"Running"`
+	ExitCode  int       `json:"ExitCode"`
+	Error     string    `json:"Error"`
+	Health    *Health   `json:"Health"`
+	StartedAt time.Time `json:"StartedAt"`
 }
 
 type ContainerMount struct {
@@ -271,8 +272,12 @@ func (c *Client) Changes(ctx context.Context, id string) ([]Change, error) {
 }
 
 type File struct {
-	Name  string
-	Bytes int64
+	Name     string
+	Bytes    int64
+	Folder   bool
+	UID      int
+	Mode     int64
+	Modified time.Time
 }
 
 func (c *Client) Files(ctx context.Context, id, place string) ([]File, error) {
@@ -296,8 +301,11 @@ func (c *Client) Files(ctx context.Context, id, place string) ([]File, error) {
 			return nil, err
 		}
 
-		if entry.Typeflag == tar.TypeReg {
-			files = append(files, File{Name: entry.Name, Bytes: entry.Size})
+		if entry.Typeflag == tar.TypeReg || entry.Typeflag == tar.TypeDir {
+			files = append(files, File{
+				Name: entry.Name, Bytes: entry.Size, Folder: entry.Typeflag == tar.TypeDir,
+				UID: entry.Uid, Mode: entry.Mode, Modified: entry.ModTime,
+			})
 		}
 	}
 }
