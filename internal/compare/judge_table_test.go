@@ -56,6 +56,7 @@ func healthyFacts() Facts {
 		StopTime:  500 * time.Millisecond,
 		Restarted: true,
 		ReadAgain: answered("42"),
+		ReadyAt:   time.Unix(readyAt, 0),
 	}
 }
 
