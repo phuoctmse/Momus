@@ -45,7 +45,7 @@ type Facts struct {
 	UIDError       string
 	Ports          []string
 	PortsError     string
-	Volumes        map[string]engine.Tally
+	Volumes        map[string]Tally
 	Strays         []Stray
 	StopTime       time.Duration
 	ExitCode       int
@@ -69,7 +69,7 @@ func (f Facts) keepsData() bool {
 }
 
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
-	facts := Facts{Volumes: map[string]engine.Tally{}, HasHealthcheck: hasHealthcheck(side.config)}
+	facts := Facts{Volumes: map[string]Tally{}, HasHealthcheck: hasHealthcheck(side.config)}
 
 	name := "momus-" + r.runID + "-" + side.side
 	first, second := name+"-1", name+"-2"

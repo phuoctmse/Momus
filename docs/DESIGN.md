@@ -97,6 +97,9 @@ code cannot show.
   shell in the image and no root on the host.
 - Anonymous volumes count as outside the volumes under test. They disappear with
   the container too.
+- A volume can be mounted inside another one. Docker's archive of the outer folder
+  then holds the files of both. momus counts a file only for the innermost mount,
+  because that is the volume that keeps or loses it.
 - Docker's change list names every folder above a change. momus keeps the top
   of each new tree and the files that were modified in place.
 - When three or more things were written in one folder, the folder is reported

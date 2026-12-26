@@ -50,8 +50,13 @@ func dockerfiles() map[string]string {
 	ownedByOther := strings.Replace(base,
 		"COPY --chown=1000:1000 empty /data\n", "COPY --chown=2000:2000 empty /data\n", 1)
 
+	nested := strings.Replace(base,
+		"VOLUME /data\n", "COPY --chown=1000:1000 empty /data/deep\nENV DATA=/data/deep\nVOLUME /data/deep\n", 1)
+
 	return map[string]string{
 		"base":     base,
+		"nested":   nested,
+		"around":   nested + "VOLUME /data\n",
 		"moved":    withoutVolume + "ENV DATA=/other\n",
 		"anon":     withoutVolume + "ENV DATA=/other\nVOLUME /other\n",
 		"uid":      ownedByOther + "USER 2000\n",
@@ -220,6 +225,7 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 		{"rebuilt", nil, ""},
 		{"moved", []string{placement, recreate, oldData}, "/other"},
 		{"anon", []string{placement, recreate, oldData}, "/other"},
+		{"nested", []string{placement, recreate, oldData}, "/data/deep"},
 		{"uid", []string{oldData}, "permission denied"},
 		{"noshell", []string{"health command"}, "/bin/sh"},
 		{"stubborn", []string{"shutdown"}, "ignores the stop signal"},
@@ -247,6 +253,32 @@ func TestFindsEachBreakAndNothingElse(t *testing.T) {
 				t.Errorf("same behaviour, but not every check is ok: %+v", report.Checks)
 			}
 		})
+	}
+}
+
+func TestVolumeInsideAnAnonymousOneIsAllOK(t *testing.T) {
+	report, err := runMomus(t, compareOptions("nested", "around"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if report.Count(compare.OK) != len(report.Checks) {
+		t.Errorf("not every check is ok: %+v", report.Checks)
+	}
+}
+
+func TestNamesTheVolumeThatTheOldImageUses(t *testing.T) {
+	options := compareOptions("nested", "base")
+	options.Volumes, options.Write, options.Read = []string{"/data"}, nil, nil
+
+	report, err := runMomus(t, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := report.Checks[1]
+	if got.Status != compare.Skip || !strings.Contains(got.Detail, "/data/deep") {
+		t.Errorf("got %+v, want a skip that names /data/deep", got)
 	}
 }
 

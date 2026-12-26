@@ -19,6 +19,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The report shows up to 25 log lines of a container that exits, not 6, and says
   when earlier ones are left out. The reason was cut off when an image prints
   advice after it.
+- `data placement` counts a volume that is mounted inside another one on its own.
+  Data that the new image put in an anonymous volume below the volume under test
+  was only a note, not a break. Data in a volume under test below an anonymous
+  one was noted as written outside.
+- When the old image wrote nothing to the volumes, `data placement` says where it
+  wrote instead.
 
 ## [0.1.0] - 2026-12-26
 

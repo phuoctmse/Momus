@@ -270,35 +270,34 @@ func (c *Client) Changes(ctx context.Context, id string) ([]Change, error) {
 	return changes, err
 }
 
-type Tally struct {
-	Files int
+type File struct {
+	Name  string
 	Bytes int64
 }
 
-func (c *Client) Tally(ctx context.Context, id, path string) (Tally, error) {
-	var tally Tally
-
-	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/archive", url.Values{"path": {path}}, nil)
+func (c *Client) Files(ctx context.Context, id, place string) ([]File, error) {
+	res, err := c.do(ctx, http.MethodGet, "/containers/"+id+"/archive", url.Values{"path": {place}}, nil)
 	if err != nil {
-		return tally, err
+		return nil, err
 	}
 	defer res.Body.Close()
+
+	var files []File
 
 	archive := tar.NewReader(res.Body)
 
 	for {
 		entry, err := archive.Next()
 		if errors.Is(err, io.EOF) {
-			return tally, nil
+			return files, nil
 		}
 
 		if err != nil {
-			return tally, err
+			return nil, err
 		}
 
 		if entry.Typeflag == tar.TypeReg {
-			tally.Files++
-			tally.Bytes += entry.Size
+			files = append(files, File{Name: entry.Name, Bytes: entry.Size})
 		}
 	}
 }
