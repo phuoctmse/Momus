@@ -62,6 +62,15 @@ func servePipe(name string) (serverPipe, error) {
 	return serverPipe{pipeConn{os.NewFile(handle, pipePrefix+name)}, handle}, nil
 }
 
+func (p serverPipe) Read(buffer []byte) (int, error) {
+	count, err := p.Conn.Read(buffer)
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		err = os.ErrDeadlineExceeded
+	}
+
+	return count, err
+}
+
 func (p serverPipe) waitForClient() error {
 	var (
 		overlapped syscall.Overlapped
@@ -267,7 +276,7 @@ func TestCancelEndsARequestOverAPipe(t *testing.T) {
 
 	t.Setenv("DOCKER_HOST", dockerOverPipe(t, map[string]http.HandlerFunc{
 		"/v1.50/containers/box/json": func(_ http.ResponseWriter, request *http.Request) {
-			arrived <- nil
+			arrived <- request.Context().Err()
 
 			<-request.Context().Done()
 
