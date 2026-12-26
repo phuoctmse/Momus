@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/phuoctmse/momus/internal/engine"
 )
 
 type situation struct {
@@ -96,6 +98,20 @@ func expectCases(t *testing.T, check string, cases []judgeCase) {
 		test.change(&seen)
 		expectCheck(t, seen.judge(), check, test)
 	}
+}
+
+func whenAllRead(output string, cases []judgeCase) []judgeCase {
+	for i, test := range cases {
+		cases[i].change = func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered(output), answered(output)
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered(output), answered(output)
+			seen.result.read = answered(output)
+
+			test.change(seen)
+		}
+	}
+
+	return cases
 }
 
 func expectEveryCheckOnce(t *testing.T, checks []Check) {
@@ -370,6 +386,141 @@ func TestJudgeDataFromTheOldImage(t *testing.T) {
 			seen.result.read = answered("")
 		}, Break, "does not see data written by the old one (no output)"},
 	})
+}
+
+func TestJudgeOldDataInAnotherOrder(t *testing.T) {
+	t.Parallel()
+
+	const inAnotherOrder = "reads data written by the old one, but prints its lines in another order"
+
+	expectCases(t, checkOldData, whenAllRead("a\nb\nc", []judgeCase{
+		{"another order", func(seen *situation) {
+			seen.result.read = answered("c\nb\na")
+		}, Note, inAnotherOrder},
+		{"another order and a new warning", func(seen *situation) {
+			seen.result.read = answeredWithWarning("c\nb\na", "collation changed\nHINT")
+		}, Note, inAnotherOrder + "; it also prints: collation changed"},
+		{"another order and a known warning", func(seen *situation) {
+			seen.oldFacts.Read = answeredWithWarning("a\nb\nc", "deprecated")
+			seen.result.read = answeredWithWarning("c\nb\na", "deprecated")
+		}, Note, inAnotherOrder},
+		{"another order on standard error alone", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = onlyWarned("a\nb\nc"), onlyWarned("a\nb\nc")
+			seen.result.read = onlyWarned("c\nb\na")
+		}, Note, inAnotherOrder},
+		{"indented lines in another order", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("a\n  b\n  c"), answered("a\n  b\n  c")
+			seen.result.read = answered("c\n  b\n  a")
+		}, Note, inAnotherOrder},
+		{"only the indent changed", func(seen *situation) {
+			seen.result.read = answered("a\n  b\nc")
+		}, Note, "but prints its lines with other white space around them"},
+		{"the old image changes its own order", func(seen *situation) {
+			seen.oldFacts.ReadAgain = answered("b\na\nc")
+		}, OK, "the new image reads data written by the old one"},
+		{"another order, but killed when it stops", func(seen *situation) {
+			seen.result.read = answered("c\nb\na")
+			seen.result.ending = Ending{Killed: true}
+		}, Note, inAnotherOrder + "; it did not stop on that data and was killed after 10s"},
+		{"another order, but the command fails", func(seen *situation) {
+			seen.result.read = failed("c\nb\na")
+		}, Break, "does not see data written by the old one (c)"},
+		{"another order, but the data is not writable", func(seen *situation) {
+			seen.result.read = answered("c\nb\na")
+			seen.newFacts.Files = map[string]engine.File{"/data/value": fileOf(999, 0o600, readyAt)}
+			seen.result.files = map[string]engine.File{"/data/value": fileOf(0, 0o600, 1)}
+		}, Break, "cannot write to /data/value"},
+		{"another order, but the write command fails", func(seen *situation) {
+			seen.result.read = answered("c\nb\na")
+			seen.newFacts.WriteAgain = answered("")
+			seen.result.write = failed("read-only")
+		}, Break, "the -write command fails on data written by the old image"},
+	}))
+}
+
+func TestJudgeAnotherOrderShowsOnlyNewWarnings(t *testing.T) {
+	t.Parallel()
+
+	const want = "the new image reads data written by the old one, but prints its lines in another order"
+
+	for _, test := range []struct {
+		name             string
+		oldRead, newRead Probe
+	}{
+		{"both warn", answeredWithWarning("a\nb", "deprecated"), answeredWithWarning("b\na", "deprecated")},
+		{"the answer is on standard error", onlyWarned("a\nb"), onlyWarned("b\na")},
+	} {
+		seen := healthy()
+		seen.oldFacts.Read, seen.oldFacts.ReadAgain, seen.result.read = test.oldRead, test.oldRead, test.newRead
+
+		got := judgeOldData(seen.oldFacts, seen.newFacts, seen.result, seen.options)
+		if got.Status != Note || got.Detail != want {
+			t.Errorf("%s: got %+v, want a note that says only %q", test.name, got, want)
+		}
+	}
+}
+
+func TestJudgeOldDataWithOtherLines(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkOldData, whenAllRead("a\nb\nc", []judgeCase{
+		{"a line is missing", func(seen *situation) {
+			seen.result.read = answered("c\na")
+		}, Break, "does not see data written by the old one (c); this line of the old answer is missing: b"},
+		{"one value changed", func(seen *situation) {
+			seen.result.read = answered("a\nb\nd")
+		}, Break, "does not see data written by the old one (a); this line of the old answer is missing: c"},
+		{"one of two equal lines is lost", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("a\nb\na"), answered("a\nb\na")
+			seen.result.read = answered("b\na")
+		}, Break, "(b); it prints this line of the old answer less often, 1 instead of 2 times: a"},
+		{"an equal line replaces another one", func(seen *situation) {
+			seen.result.read = answered("a\nb\nb")
+		}, Break, "this line of the old answer is missing: c"},
+		{"an empty line is missing", func(seen *situation) {
+			seen.oldFacts.Read, seen.oldFacts.ReadAgain = answered("a\n\nb"), answered("a\n\nb")
+			seen.result.read = answered("a\nb")
+		}, Break, "this line of the old answer is missing: (an empty line)"},
+		{"no output", func(seen *situation) {
+			seen.result.read = answered("")
+		}, Break, "does not see data written by the old one (no output); this line of the old answer is missing: a"},
+		{"a line too many", func(seen *situation) {
+			seen.result.read = answered("d\na\nb\nc")
+		}, Break, "prints all data written by the old image, but also more than the old one did: d"},
+		{"a line twice", func(seen *situation) {
+			seen.result.read = answered("a\nb\nc\nb")
+		}, Break, "prints all data written by the old image, but also more than the old one did: b"},
+	}))
+}
+
+func TestJudgeKeptDataInAnotherOrder(t *testing.T) {
+	t.Parallel()
+
+	expectCases(t, checkRecreate, whenAllRead("a\nb\nc", []judgeCase{
+		{"the new image has another order", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("c\nb\na"), answered("c\nb\na")
+		}, Note, "data survives in both, but the new image prints the lines of the old one in another order"},
+		{"the new image changes its own order", func(seen *situation) {
+			seen.newFacts.ReadAgain = answered("c\nb\na")
+		}, Note, "data survives in both, but the new image prints its lines in another order " +
+			"after the container is recreated"},
+		{"the new image shows something else and changes its order", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("0\nrows"), answered("rows\n0")
+		}, Note, "prints a on the old image and 0 on the new one; " +
+			"the new image prints its lines in another order after the container is recreated"},
+		{"the old image changes its own order", func(seen *situation) {
+			seen.oldFacts.ReadAgain = answered("b\na\nc")
+		}, OK, "data survives in both"},
+		{"the new image loses a line and changes its order", func(seen *situation) {
+			seen.newFacts.ReadAgain = answered("c\na")
+		}, Break, "DATA LOST: it was readable, then gone once the container was recreated (c)"},
+		{"the new image loses one of two equal lines", func(seen *situation) {
+			seen.newFacts.Read, seen.newFacts.ReadAgain = answered("a\nb\na"), answered("b\na")
+		}, Break, "DATA LOST"},
+		{"the old image loses a line", func(seen *situation) {
+			seen.oldFacts.ReadAgain = answered("b\na")
+		}, Skip, "the old image does not keep the -write data either"},
+	}))
 }
 
 func TestJudgeHealth(t *testing.T) {

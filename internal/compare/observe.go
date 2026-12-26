@@ -22,14 +22,6 @@ type Probe struct {
 	Output, Stdout, Stderr  string
 }
 
-func (p Probe) showsSameAs(first Probe) bool {
-	if first.Stdout == "" {
-		return p.Output == first.Output
-	}
-
-	return p.Stdout == first.Stdout
-}
-
 func (p Probe) showsNothing(first Probe) bool {
 	return p.Output == "" || (p.Stdout == "" && first.Stdout != "")
 }
@@ -73,7 +65,7 @@ func (f Facts) volumeFiles() int {
 }
 
 func (f Facts) keepsData() bool {
-	return f.ReadAgain.OK && f.ReadAgain.showsSameAs(f.Read)
+	return f.ReadAgain.OK && f.ReadAgain.showsSameLinesAs(f.Read)
 }
 
 func (r *runner) observe(ctx context.Context, side subject) (Facts, error) {
