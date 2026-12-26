@@ -14,6 +14,11 @@ code cannot show.
   not read the same from it. The new image is then not to blame.
 - People mount what the old image documents, so its `VOLUME`s are the default
   for `-v`.
+- An old image without a `VOLUME` may still keep data. The new image's `VOLUME`s
+  are then the best guess, and momus says that it uses them. Otherwise a rollback
+  to an image that has one would be compared without its data.
+- `-write` and `-read` without any volume are refused. Nothing could survive the
+  container, so every check that uses them would be skipped.
 - `-command` goes to every container, also the one on the old data. Only then
   does each run start what a Compose file would start. It replaces `CMD` and not
   `ENTRYPOINT`, as `command` in Compose does. An image that gained an
@@ -62,7 +67,10 @@ code cannot show.
   it up, and then restart.
 - When the `-ready` command cannot be started, momus asks again. The container
   may have just exited, and the next look at it says so with its exit code.
-- A `-ready` command that is not in the image ends the wait at once.
+- A `-ready` command that is not in the image stops the run with an error. It says
+  nothing about the image, old or new: the image may well have started. Without
+  readiness no other check means anything, and a report full of skips would end
+  in exit code 0.
 - An image can still exit after it became ready, while momus runs its commands.
   Docker then answers with an error that does not say why. So momus looks at the
   container after the commands, and an exit counts as a failed start, restart or

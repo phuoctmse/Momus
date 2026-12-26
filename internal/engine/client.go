@@ -205,8 +205,13 @@ type HostConfig struct {
 	Memory int64 `json:"Memory"`
 }
 
+type ContainerConfig struct {
+	Image string `json:"Image"`
+}
+
 type Container struct {
 	ID         string           `json:"Id"`
+	Config     ContainerConfig  `json:"Config"`
 	State      ContainerState   `json:"State"`
 	Mounts     []ContainerMount `json:"Mounts"`
 	HostConfig HostConfig       `json:"HostConfig"`

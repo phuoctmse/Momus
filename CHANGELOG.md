@@ -4,6 +4,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `-write` and `-read` are refused with exit code 2 when there is no volume to keep
+  the data in. They were ignored before.
+
+### Fixed
+
+- A `-ready` command that one image does not have stops the run with exit code 2 and
+  names the image. It was reported as a break of the new image or a failed
+  baseline.
+- When the old image has no `VOLUME`, momus uses the ones of the new image. The
+  checks about data were skipped before, so a break could be missed.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

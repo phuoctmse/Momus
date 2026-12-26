@@ -113,7 +113,11 @@ nothing expands variables in it.
 
 `-ready`, `-write` and `-read` run without a shell, so they work on images that
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
-Volumes default to the `VOLUME`s of the old image.
+The `-ready` command must be in both images; otherwise momus stops with exit
+code 2.
+
+Volumes default to the `VOLUME`s of the old image, or of the new one if the old one
+has none. If neither has any, `-write` and `-read` need `-v`.
 
 If you run your image with limits, pass the same ones. They apply to both
 images, so a new image that breaks only under them is found:
@@ -149,9 +153,9 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Seventeen small images built `FROM scratch`: nine broken in one way each,
+- Eighteen small images built `FROM scratch`: nine broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
-  two that behave alike and must raise nothing (`e2e/`).
+  one without a `VOLUME`, two that behave alike and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 - Images pulled from a registry, on Docker Desktop: PostgreSQL 16 to 16, 16 on

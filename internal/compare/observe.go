@@ -275,7 +275,7 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 	case !state.Running:
 		return readiness{failure: fmt.Sprintf("exited with code %d%s", state.ExitCode, r.logTail(ctx, id))}, nil
 	case len(r.options.Ready) > 0:
-		return r.askReadyCommand(ctx, id)
+		return r.askReadyCommand(ctx, id, container.Config.Image)
 	case state.Health != nil:
 		return readiness{
 			ready:  state.Health.Status == "healthy",
@@ -286,7 +286,7 @@ func (r *runner) askReadiness(ctx context.Context, id string, started time.Time)
 	}
 }
 
-func (r *runner) askReadyCommand(ctx context.Context, id string) (readiness, error) {
+func (r *runner) askReadyCommand(ctx context.Context, id, image string) (readiness, error) {
 	result, err := r.docker.Exec(ctx, id, r.options.Ready)
 
 	switch {
@@ -295,7 +295,8 @@ func (r *runner) askReadyCommand(ctx context.Context, id string) (readiness, err
 	case err != nil:
 		return readiness{detail: firstLine(err.Error())}, nil
 	case result.CommandMissing:
-		return readiness{failure: "the -ready command is not in this image: " + firstLine(result.Output)}, nil
+		return readiness{}, fmt.Errorf("the -ready command is not in %s; use one that both images have: %s",
+			image, firstLine(result.Output))
 	default:
 		return readiness{ready: result.Code == 0, detail: firstLine(result.Output)}, nil
 	}
