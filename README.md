@@ -96,6 +96,13 @@ nothing expands variables in it.
 have none. `-health` runs through `/bin/sh`, as Docker does for `CMD-SHELL`.
 Volumes default to the `VOLUME`s of the old image.
 
+If you run your image with limits, pass the same ones. They apply to both
+images, so a new image that breaks only under them is found:
+
+```sh
+momus -read-only -cap-drop ALL -memory 512m OLD NEW
+```
+
 ## Safety
 
 - **Your data is never mounted.** Only temporary volumes are used; `-v` refuses
@@ -115,7 +122,7 @@ Volumes default to the `VOLUME`s of the old image.
 ## Limits
 
 - One container at a time: no Compose files, no dependencies between services.
-- No read-only root file system, capabilities or memory limits.
+- `-read-only` makes `/tmp` read-only too, unless a volume is mounted there.
 - `ports` is skipped when Docker runs in a VM, as Docker Desktop does.
 - Some data folders are expected to be thrown away and are ignored: `/tmp`,
   `/run`, `/var/cache`, `/var/log`.
@@ -123,8 +130,9 @@ Volumes default to the `VOLUME`s of the old image.
 
 ## What it has been tested on
 
-- Twelve small images built `FROM scratch`: eight broken in one way each, two that
-  behave alike and must raise nothing, two for `-command` (`e2e/`).
+- Fifteen small images built `FROM scratch`: eight broken in one way each,
+  three that break only under a limit, two for `-command`, two that behave alike
+  and must raise nothing (`e2e/`).
 - Real PostgreSQL 16 binaries in images that imitate the paths and user IDs of
   the official and the hardened image.
 

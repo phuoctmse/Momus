@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,11 +10,15 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 )
 
-const ownerOnly = 0o600
+const (
+	ownerOnly    = 0o600
+	hungryMemory = 128 << 20
+)
 
 func main() {
 	if err := run(context.Background(), filepath.Base(os.Args[0]), os.Args[1:]); err != nil {
@@ -76,9 +81,26 @@ func checkOffline() error {
 	return nil
 }
 
+func writeOutsideData() error {
+	file := os.Getenv("ALSO_WRITE")
+	if file == "" {
+		return nil
+	}
+
+	return os.WriteFile(file, nil, ownerOnly)
+}
+
 func serve(ctx context.Context, folder string) error {
 	if os.Getenv("CRASH") != "" {
 		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
+	}
+
+	if os.Getenv("HUNGRY") != "" {
+		runtime.KeepAlive(bytes.Repeat([]byte{1}, hungryMemory))
+	}
+
+	if err := writeOutsideData(); err != nil {
+		return err
 	}
 
 	if err := os.WriteFile(filepath.Join(folder, "started"), nil, ownerOnly); err != nil {

@@ -150,6 +150,9 @@ type Spec struct {
 	Name, Image, User, Network string
 	Env, Command               []string
 	Mounts                     []Mount
+	ReadOnly                   bool
+	CapDrop                    []string
+	Memory                     int64
 }
 
 type created struct {
@@ -161,16 +164,23 @@ func (c *Client) Create(ctx context.Context, spec Spec) (string, error) {
 
 	body := map[string]any{
 		"Image": spec.Image, "Env": spec.Env, "User": spec.User,
-		"Labels":     c.labels(),
-		"HostConfig": map[string]any{"NetworkMode": spec.Network, "Mounts": spec.Mounts},
+		"Labels": c.labels(),
+		"HostConfig": map[string]any{
+			"NetworkMode": spec.Network, "Mounts": spec.Mounts,
+			"ReadonlyRootfs": spec.ReadOnly, "CapDrop": spec.CapDrop,
+			"Memory": spec.Memory, "MemorySwap": spec.Memory,
+		},
 	}
 	if len(spec.Command) > 0 {
 		body["Cmd"] = spec.Command
 	}
 
 	err := c.call(ctx, http.MethodPost, "/containers/create", url.Values{"name": {spec.Name}}, body, &container)
+	if err != nil || spec.Memory == 0 {
+		return container.ID, err
+	}
 
-	return container.ID, err
+	return container.ID, c.checkMemoryLimit(ctx, container.ID, spec.Memory)
 }
 
 func (c *Client) Start(ctx context.Context, id string) error {
@@ -205,10 +215,15 @@ type ContainerMount struct {
 	Destination string `json:"Destination"`
 }
 
+type HostConfig struct {
+	Memory int64 `json:"Memory"`
+}
+
 type Container struct {
-	ID     string           `json:"Id"`
-	State  ContainerState   `json:"State"`
-	Mounts []ContainerMount `json:"Mounts"`
+	ID         string           `json:"Id"`
+	State      ContainerState   `json:"State"`
+	Mounts     []ContainerMount `json:"Mounts"`
+	HostConfig HostConfig       `json:"HostConfig"`
 }
 
 func (c *Client) Inspect(ctx context.Context, id string) (Container, error) {
@@ -435,6 +450,19 @@ func (c *Client) Clean(ctx context.Context) (int, error) {
 }
 
 func (c *Client) labels() map[string]string { return map[string]string{Label: c.Owner} }
+
+func (c *Client) checkMemoryLimit(ctx context.Context, id string, limit int64) error {
+	container, err := c.Inspect(ctx, id)
+	if err != nil {
+		return err
+	}
+
+	if container.HostConfig.Memory != limit {
+		return errors.New("the memory limit was dropped; Docker cannot limit memory on this machine")
+	}
+
+	return nil
+}
 
 func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) error {
 	res, err := c.do(ctx, method, path, query, body)
