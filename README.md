@@ -156,7 +156,7 @@ momus -read-only -cap-drop ALL -memory 512m OLD NEW
 
 ## What it has been tested on
 
-- Twenty-four small images built `FROM scratch`: twelve broken in one way each,
+- Twenty-three small images built `FROM scratch`: eleven broken in one way each,
   three that break only under a limit, two for `-command`, one that only warns,
   one without a `VOLUME`, two with data that all may read,
   three that behave alike and must raise nothing (`e2e/`).

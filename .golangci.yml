@@ -132,7 +132,7 @@ linters:
         linters: [paralleltest]
       - path: ^e2e/fixture/
         linters: [gosec]
-        text: "G204|G304|G306|G702|G703"
+        text: "G204|G302|G304|G306|G702|G703"
       - path: _test\.go$
         linters: [gosec]
         text: "G204"

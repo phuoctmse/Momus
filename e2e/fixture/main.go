@@ -19,6 +19,7 @@ import (
 const (
 	ownerOnly     = 0o600
 	readableByAll = 0o644
+	writableByAll = 0o777
 	hungryMemory  = 128 << 20
 	pollInterval  = 10 * time.Millisecond
 )
@@ -117,6 +118,20 @@ func failOnceStored(file string) error {
 	}
 }
 
+func prepare(folder string) error {
+	if os.Getenv("OPEN") != "" {
+		if err := os.Chmod(folder, writableByAll); err != nil {
+			return err
+		}
+	}
+
+	if err := store(filepath.Join(folder, "started"), nil); err != nil && !isShared() {
+		return err
+	}
+
+	return nil
+}
+
 func serve(ctx context.Context, folder string) error {
 	if os.Getenv("CRASH") != "" {
 		return errors.New("cannot log in with " + os.Getenv("DB_PASSWORD"))
@@ -130,7 +145,7 @@ func serve(ctx context.Context, folder string) error {
 		return err
 	}
 
-	if err := store(filepath.Join(folder, "started"), nil); err != nil && !isShared() {
+	if err := prepare(folder); err != nil {
 		return err
 	}
 

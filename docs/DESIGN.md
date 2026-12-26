@@ -223,10 +223,11 @@ code cannot show.
   and no command should be starting in the container when it is killed.
 - `e2e/fixture` is a tiny data service. Under the name `sh` it stands in for a
   shell and runs the words of `sh -c "..."` as a command.
-- `reader` and `opened` run as another user than the image that wrote the data.
+- `reader` runs as another user than `shared` and `open`, which write the old data.
   `SHARED` makes the files readable by all, writes one more file at the stop, and
-  goes on when a write fails. In `opened` everyone may write to the folder, so
-  only the `-write` command shows the problem.
+  goes on when a write fails. `open` lets everyone write to the folder, but not to
+  the files, so only the `-write` command shows the problem. It changes the mode
+  itself, because not every Docker version applies `COPY --chmod` to the folder.
 - The tests share one Docker and check that nothing is left behind, so they do
   not run in parallel.
 - Two test runs may use one Docker at the same time. Each picks a random owner,
