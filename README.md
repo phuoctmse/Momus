@@ -31,15 +31,17 @@ note   user            uid 999 became 70; files owned by the old uid may not be 
 
 ## Install
 
-Needs Go 1.27+. From source:
+Download the file for your system from the
+[latest release](https://github.com/phuoctmse/Momus/releases/latest) and unpack
+it. There are builds for Linux and macOS (amd64 and arm64) and Windows (amd64).
+`checksums.txt` has their SHA-256 sums. To check that a file was built by this
+repository:
 
 ```sh
-git clone https://github.com/phuoctmse/Momus.git
-cd Momus
-go build -o momus .
+gh attestation verify FILE --repo phuoctmse/Momus
 ```
 
-Or with `go install`. The module path is all lower case:
+Or with Go 1.27+. The module path is all lower case:
 
 ```sh
 go install github.com/phuoctmse/momus@latest

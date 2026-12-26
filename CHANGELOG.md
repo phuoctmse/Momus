@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-26
+
 ### Added
 
 - `momus OLD NEW` runs two images side by side on temporary volumes and reports
@@ -48,3 +50,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `data placement` no longer says that both images write to a volume that the old
   image did not use.
 - `shutdown` says so when only the old image ignores the stop signal.
+
+[Unreleased]: https://github.com/phuoctmse/Momus/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/phuoctmse/Momus/releases/tag/v0.1.0
