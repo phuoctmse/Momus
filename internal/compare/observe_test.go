@@ -52,7 +52,7 @@ func TestUnreadableUIDSkipsUser(t *testing.T) {
 	expectUserSkipped(t, reason)
 }
 
-func TestUIDErrorWithoutReasonSkipsUser(t *testing.T) {
+func TestUIDErrorWithoutReason(t *testing.T) {
 	t.Setenv("DOCKER_HOST", fakeDocker(t, http.StatusInternalServerError, ""))
 	expectUserSkipped(t, "no output")
 }
