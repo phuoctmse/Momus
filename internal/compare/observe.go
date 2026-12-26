@@ -12,7 +12,7 @@ import (
 const (
 	readyPollInterval      = 300 * time.Millisecond
 	consecutivePassesReady = 2
-	logTailLines           = 6
+	shownLogLines          = 25
 	exitKilled             = 137
 	stopTimeTolerance      = 200 * time.Millisecond
 )
@@ -330,14 +330,19 @@ func (r *runner) askReadyCommand(ctx context.Context, id, image string) (readine
 }
 
 func (r *runner) logTail(ctx context.Context, id string) string {
-	output, err := r.docker.Logs(ctx, id, logTailLines)
-	lines := strings.TrimSpace(output)
+	output, err := r.docker.Logs(ctx, id, shownLogLines+1)
+	lines, title := strings.Split(strings.TrimRight(output, "\n"), "\n"), "last log lines"
 
-	if err != nil || lines == "" {
+	if hidden := len(lines) - shownLogLines; hidden > 0 {
+		lines, title = lines[hidden:], title+", earlier ones are left out"
+	}
+
+	excerpt := strings.TrimSpace(strings.Join(lines, "\n"))
+	if err != nil || excerpt == "" {
 		return ""
 	}
 
-	return "; last log lines:\n" + lines
+	return "; " + title + ":\n" + excerpt
 }
 
 func (r *runner) runProbes(ctx context.Context, id string, facts *Facts) error {

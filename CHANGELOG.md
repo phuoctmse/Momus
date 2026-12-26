@@ -18,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   baseline.
 - When the old image has no `VOLUME`, momus uses the ones of the new image. The
   checks about data were skipped before, so a break could be missed.
+- The report shows up to 25 log lines of a container that exits, not 6, and says
+  when earlier ones are left out. The reason was cut off when an image prints
+  advice after it.
 - `data placement` counts a volume that is mounted inside another one on its own.
   Data that the new image put in an anonymous volume below the volume under test
   was only a note, not a break. Data in a volume under test below an anonymous
